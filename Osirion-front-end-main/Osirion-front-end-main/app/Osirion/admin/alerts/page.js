@@ -1,71 +1,46 @@
 "use client";
 
 /**
- * Centre d'alertes — section Surveiller (thème sombre). Liste + filtres par statut
- * + panneau détail avec workflow Déclenchée → Acquittée → Résolue. 100 % anonyme
- * (snapshot = boîtes anonymes). Données /api/alerts (+ stats, actions).
+ * Centre d'alertes — section Surveiller. Deux écrans derrière une seule URL :
+ *
+ *  • poste de veille (rôle « alerts ») → WatchWall : une grille de cartes à
+ *    trier, et rien d'autre ;
+ *  • tout autre rôle → le centre complet : liste filtrable + panneau de détail
+ *    avec le workflow Déclenchée → Acquittée → Résolue.
+ *
+ * Les deux vues sont séparées volontairement. Tenter de faire coexister un mur
+ * de veille et un outil d'administration dans le même composant avait produit
+ * des conditions « si veille » partout, un rafraîchissement qui déplaçait la
+ * liste sous la souris de l'administrateur, et des boutons masqués par
+ * l'interface alors que le backend les refusait déjà.
  */
 import { useState, useEffect, useCallback } from "react";
-import { Bell, Check, Archive, Send, Inbox, ChevronLeft, ChevronRight, CheckCheck } from "lucide-react";
+import { Check, Archive, Send, Inbox, ChevronLeft, ChevronRight, CheckCheck } from "lucide-react";
 import OsShell from "../_osirion/OsShell";
+import WatchWall from "./WatchWall";
 import { fetchWithRefresh } from "../../../lib/fetchWithRefresh";
 import { useAuth } from "../AuthContext";
 import { isAlertsOnly } from "../_osirion/nav";
 import { relative, timeOnly } from "../../../lib/format";
 import { SkeletonRows } from "../_osirion/ui";
+import {
+  STATUS_META, VERDICT_LABEL, kindLabel, sevColor, snap,
+  distinctReason, deliveryMeta, deliveryError,
+} from "./alertMeta";
 
-const STATUS_META = {
-  new: { label: "Nouvelle", color: "var(--os-red)" },
-  acknowledged: { label: "Acquittée", color: "var(--os-amber)" },
-  resolved: { label: "Résolue", color: "var(--os-green)" },
-};
-const KIND_LABEL = { queue: "File", crowd: "Attroupement", intrusion: "Intrusion", absence: "Poste vacant", staffing: "Sous-effectif", custom: "Alerte" };
-const SEV_COLOR = { info: "var(--os-blue)", warning: "var(--os-amber)", critical: "var(--os-red)" };
 const PAGE_SIZE = 12;
 
-// `reason` répète souvent `label` mot pour mot (« Saturation de file d'attente »
-// sous « Saturation de file d'attente — FA (14 pers.) »). On ne l'affiche que
-// s'il apporte autre chose.
-const distinctReason = (alert) => {
-  const reason = (alert?.reason || "").trim();
-  const label = (alert?.label || "").trim();
-  if (!reason || !label) return reason || "";
-  const norm = (t) => t.toLowerCase().replace(/\s+/g, " ");
-  return norm(label).includes(norm(reason)) ? "" : reason;
-};
-
-// L'exception de la librairie d'envoi s'affichait telle quelle à l'opérateur.
-// On la traduit, en gardant le texte d'origine en infobulle pour le diagnostic.
-const deliveryError = (raw) => {
-  const t = String(raw || "").trim();
-  if (!t) return "Échec de l'envoi";
-  // Le backend formule lui-même les causes courantes, et il en sait plus que nous
-  // (il distingue « identifiants refusés » d'« identifiant non renseigné »). On ne
-  // réécrit donc QUE ce qui ressemble encore à une erreur de librairie brute :
-  // code SMTP, octets Python, trace, nom d'exception — ou le préfixe générique
-  // « Échec envoi email : » dont le backend enrobe les exceptions non traitées.
-  // Ses messages formulés, eux, ne portent jamais ce préfixe.
-  const brut = /^Échec envoi email\s*:/.test(t)
-    || /\(\d{3},|\bb'|Traceback|Errno|[A-Za-z]+Error\b/.test(t);
-  if (!brut) return t;
-  if (/timed out|timeout/i.test(t)) return "Serveur de messagerie injoignable (délai dépassé)";
-  if (/authentication|auth|credential|password/i.test(t)) return "Identifiants du serveur de messagerie refusés";
-  if (/name or service not known|getaddrinfo|dns/i.test(t)) return "Nom du serveur introuvable";
-  if (/connection refused/i.test(t)) return "Connexion refusée par le serveur";
-  if (/certificate|ssl|tls/i.test(t)) return "Échec de la négociation TLS";
-  return "Échec de l'envoi";
-};
-
-const snap = (u) => (u ? (String(u).startsWith("http") ? u : `/api/images?path=${encodeURIComponent(u)}`) : null);
-function deliveryMeta(alert) {
-  if (alert.notified_at) return { label: `Envoyée · ${alert.notified_channel || "canal inconnu"}`, color: "var(--os-green)" };
-  if (alert.notify_next_retry_at) return { label: `Reprise prévue · essai ${Number(alert.notify_attempts || 0) + 1}`, color: "var(--os-amber)" };
-  if (Number(alert.notify_attempts || 0) >= 5) return { label: "Non délivrée · tentatives épuisées", color: "var(--os-red)" };
-  if (alert.notify_requested_channels) return { label: "En attente d’envoi", color: "var(--os-amber)" };
-  return { label: "Aucune notification demandée", color: "var(--os-t4)" };
+export default function AlertsPage() {
+  const user = useAuth();
+  // Aiguillage AVANT tout autre état : les deux vues n'ont ni les mêmes données
+  // ni le même cycle de vie, donc pas les mêmes hooks.
+  if (isAlertsOnly(user?.role)) {
+    return <OsShell><WatchWall /></OsShell>;
+  }
+  return <AlertsCenter role={user?.role} />;
 }
 
-export default function AlertsPage() {
+function AlertsCenter({ role }) {
   const [alerts, setAlerts] = useState([]);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -75,14 +50,7 @@ export default function AlertsPage() {
   const [busyId, setBusyId] = useState(null);
   const [busyBulk, setBusyBulk] = useState(false);
   const notifyAvailable = !!(stats?.notifications?.email || stats?.notifications?.webhook);
-  const user = useAuth();
-  const canResolve = ["admin", "user"].includes(user?.role || "viewer");
-  // Poste de veille : écran de mur, lu de loin et jamais piloté. On agrandit, on
-  // retire ce qui ne se consulte pas à distance, et SURTOUT on rafraîchit — la
-  // page ne chargeait qu'au montage, ce qui pour une veille « temps réel »
-  // revenait à afficher un instantané figé.
-  const veille = isAlertsOnly(user?.role);
-  const [majA, setMajA] = useState(null);
+  const canResolve = ["admin", "user"].includes(role || "viewer");
 
   const loadAlerts = useCallback(async () => {
     setLoading(true);
@@ -102,15 +70,6 @@ export default function AlertsPage() {
   }, []);
   useEffect(() => { loadAlerts(); }, [loadAlerts]);
   useEffect(() => { loadStats(); }, [loadStats]);
-
-  // Rafraîchissement périodique. 15 s en poste de veille, où l'écran doit
-  // suivre l'événement ; rien ailleurs, pour ne pas déplacer la liste sous la
-  // souris d'un opérateur en train de traiter une alerte.
-  useEffect(() => {
-    if (!veille) return;
-    const t = setInterval(() => { loadAlerts(); loadStats(); setMajA(new Date()); }, 15000);
-    return () => clearInterval(t);
-  }, [veille, loadAlerts, loadStats]);
 
   const doAction = async (alert, action, body) => {
     setBusyId(alert.id);
@@ -158,25 +117,8 @@ export default function AlertsPage() {
       <div className="p-6">
         <div className="flex items-end justify-between gap-4 mb-5">
           <div>
-            <h1 className={`font-bold text-os-t1 ${veille ? "text-[30px]" : "text-[22px]"}`}>
-              {veille ? "Alertes en direct" : "Centre d'alertes"}
-            </h1>
-            {veille ? (
-              /* Poste de veille : l'écran est lu de loin et n'est jamais piloté.
-                 On annonce que la page se met à jour seule, et l'heure du dernier
-                 tour — sans quoi rien ne distingue un écran à jour d'un écran gelé. */
-              <p className="text-[13px] text-os-t3 mt-1 inline-flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-os-red os-anim-blink" />
-                Actualisation automatique
-                {majA && (
-                  <span className="os-num">
-                    · {majA.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
-                  </span>
-                )}
-              </p>
-            ) : (
-              <p className="text-[13px] text-os-t3 mt-0.5">Traitez les alertes déclenchées par le système</p>
-            )}
+            <h1 className="text-[22px] font-bold text-os-t1">Centre d'alertes</h1>
+            <p className="text-[13px] text-os-t3 mt-0.5">Traitez les alertes déclenchées par le système</p>
           </div>
           <div className="flex items-center gap-2">
             {canResolve && statusFilter !== "resolved" && bulkTarget > 0 && (
@@ -225,7 +167,7 @@ export default function AlertsPage() {
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: SEV_COLOR[a.severity] || "var(--os-red)" }}>{KIND_LABEL[a.kind] || a.kind}</span>
+                          <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: sevColor(a.severity) }}>{kindLabel(a.kind)}</span>
                           <span className="text-[11px] font-semibold" style={{ color: st.color }}>· {st.label}</span>
                         </div>
                         <p className="text-[13px] font-semibold text-os-t1 truncate mt-0.5">{a.label}</p>
@@ -254,8 +196,6 @@ export default function AlertsPage() {
             )}
           </div>
 
-          {/* Collé en haut du viewport (16 px de marge) : il n'y a plus de topbar
-              de 52 px à compenser. */}
           <div className="xl:sticky xl:top-4 h-fit">
             {!selected ? (
               <div className="rounded-os-lg border border-os-border bg-os-card py-16 text-center text-[13px] text-os-t3">Sélectionnez une alerte.</div>
@@ -273,7 +213,7 @@ export default function AlertsPage() {
 
                 <div className="p-5">
                   <div className="flex items-center gap-2">
-                    <span className="text-[12px] font-semibold uppercase tracking-wide" style={{ color: SEV_COLOR[selected.severity] || "var(--os-red)" }}>{KIND_LABEL[selected.kind] || selected.kind}</span>
+                    <span className="text-[12px] font-semibold uppercase tracking-wide" style={{ color: sevColor(selected.severity) }}>{kindLabel(selected.kind)}</span>
                     <span className="os-num text-[12px] text-os-t4">· #{selected.id}</span>
                   </div>
                   <h3 className="text-[18px] font-bold text-os-t1 mt-1">{selected.label}</h3>
@@ -298,15 +238,23 @@ export default function AlertsPage() {
                   <div className="grid grid-cols-2 gap-4 mt-5 pt-4 border-t border-os-border">
                     <Meta label="Caméra" value={selected.camera_name || `Caméra ${selected.camera_id ?? "?"}`} />
                     <Meta label="Déclenchée à" value={timeOnly(selected.created_at, { seconds: false })} mono />
+                    {(selected.site || selected.country) && (
+                      <Meta label="Agence" value={[selected.site, selected.country].filter(Boolean).join(" · ")} />
+                    )}
+                    {/* Verdict du TRI, distinct du statut : il dit si l'alerte a été
+                        confirmée, écartée comme faux positif, ou fermée par
+                        péremption sans que personne ne l'ait jamais regardée. */}
+                    {selected.verdict && (
+                      <Meta label="Verdict" value={VERDICT_LABEL[selected.verdict] || selected.verdict} />
+                    )}
                     <Meta label="Traitée par" value={selected.acknowledged_by ? `#${selected.acknowledged_by}` : "—"} />
                     <Meta label="Notification" value={deliveryMeta(selected).label} />
                     {selected.notify_attempts > 0 && <Meta label="Tentatives effectuées" value={String(selected.notify_attempts)} mono />}
                     {selected.notify_last_error && <Meta label="Dernière erreur" value={deliveryError(selected.notify_last_error)} title={selected.notify_last_error} />}
                   </div>
 
-                  {/* Le poste de veille ne dispose d'aucun droit d'action : le
-                      backend refuse acquittement, résolution et notification à ce
-                      rôle. Afficher les boutons ne produirait que des 403. */}
+                  {/* L'observateur est en lecture seule : le backend lui refuse ces
+                      trois actions, les afficher ne produirait que des 403. */}
                   <div className={`items-center gap-2 mt-5 ${canResolve ? "flex" : "hidden"}`}>
                     {selected.status === "new" && (
                       <button onClick={() => doAction(selected, "acknowledge")} disabled={busyId === selected.id}

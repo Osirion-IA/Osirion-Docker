@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 
 const BACKEND = process.env.NEXT_PUBLIC_BASE_BACKEND_URL;
-const ALLOWED = new Set(["acknowledge", "resolve", "notify"]);
+const ALLOWED = new Set(["acknowledge", "resolve", "notify", "reopen"]);
 
-// POST /api/alerts/:id/:action  (action ∈ acknowledge | resolve | notify)
+// POST /api/alerts/:id/:action  (action ∈ acknowledge | resolve | notify | reopen)
 // Le corps éventuel (ex. { channel } pour notify) est transmis tel quel.
 export async function POST(req, { params }) {
   const token = req.cookies.get("access_token")?.value;

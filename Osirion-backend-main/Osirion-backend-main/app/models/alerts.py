@@ -25,6 +25,14 @@ SEV_INFO = "info"
 SEV_WARNING = "warning"
 SEV_CRITICAL = "critical"
 
+# Verdicts de tri. ORTHOGONAUX au statut : `status` dit où en est l'alerte dans
+# le workflow, `verdict` dit ce que l'opérateur en a pensé. Sans cette séparation,
+# « rejetée car faux positif » et « traitée puis clôturée » s'écrasent toutes deux
+# sur `resolved`, et le tri effectué ne mesure plus rien.
+VERDICT_CONFIRMED = "confirmed"   # alerte réelle, prise en charge
+VERDICT_REJECTED = "rejected"     # écartée par l'opérateur (faux positif)
+VERDICT_EXPIRED = "expired"       # jamais triée, fermée par péremption
+
 # Types d'alerte (libre : ex. "crowd", "intrusion", "occupancy"…).
 
 
@@ -48,6 +56,9 @@ class Alert(SQLModel, table=True):
     status: str = Field(default=ALERT_NEW, max_length=20, index=True)
     acknowledged_at: Optional[datetime] = Field(default=None)
     acknowledged_by: Optional[int] = Field(default=None)   # user.id qui a acquitté
+    # Verdict du tri (cf. VERDICT_*). NULL = pas encore tranché, ou alerte
+    # antérieure à l'introduction du champ : on ne devine pas rétroactivement.
+    verdict: Optional[str] = Field(default=None, max_length=20)
 
     # Notification : posée par le moteur de règles quand un canal aboutit, ou par
     # l'envoi manuel (POST /alerts/{id}/notify).

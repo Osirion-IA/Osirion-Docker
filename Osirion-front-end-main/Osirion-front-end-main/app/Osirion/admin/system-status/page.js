@@ -19,6 +19,7 @@ const ROLE_META = {
   admin: { label: "Administrateur", color: "var(--os-red)" },
   user: { label: "Opérateur", color: "var(--os-blue)" },
   viewer: { label: "Observateur", color: "var(--os-t3)" },
+  alerts: { label: "Poste de veille", color: "var(--os-amber)" },
 };
 const fmtBytes = (b) => {
   if (typeof b !== "number" || b <= 0) return "—";

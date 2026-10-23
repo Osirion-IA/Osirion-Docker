@@ -163,6 +163,14 @@ require_viewer = RoleChecker([UserRole.ADMIN, UserRole.USER, UserRole.VIEWER])
 # Lecture du flux d'alertes, ouverte en plus au poste de veille. N'est posé QUE
 # sur les endpoints de consultation des alertes : partout ailleurs, require_viewer
 # continue de refuser le rôle ALERTS.
+# Tri d'une alerte (acquitter / rejeter). Le poste de veille EST là pour ça :
+# c'est son seul travail. Volontairement limité à ces deux gestes — il n'a ni
+# `notify` (déclencher des envois d'email) ni `resolve-all` (action de masse).
+# L'observateur, lui, reste en lecture seule : son rôle est de consulter.
+require_alerts_triage = RoleChecker(
+    [UserRole.ADMIN, UserRole.USER, UserRole.ALERTS]
+)
+
 require_alerts_feed = RoleChecker(
     [UserRole.ADMIN, UserRole.USER, UserRole.VIEWER, UserRole.ALERTS]
 )

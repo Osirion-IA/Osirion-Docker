@@ -79,6 +79,14 @@ class Settings(BaseSettings):
     # secondes, faute de nouvelle tentative. 0 = désactivée.
     NOTIFY_RETRY_SECONDS: int = 60
 
+    # ── Péremption des alertes non triées ────────────────────────────────────
+    # Une alerte `new` que personne ne traite y reste indéfiniment : au
+    # 2026-10-23, 392 des 438 alertes « nouvelles » avaient plus de 24 h. Au-delà
+    # de ce délai elles passent en résolues avec le verdict « expired » (rien
+    # n'est supprimé). 0 → désactivé.
+    ALERT_EXPIRE_HOURS: int = 24
+    ALERT_EXPIRE_CHECK_MINUTES: float = 30
+
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"

@@ -55,6 +55,9 @@ def startup_event():
     # Reprise des notifications d'alerte échouées (no-op si NOTIFY_RETRY_SECONDS=0).
     from app.services.notification_retry import start_notification_retry
     start_notification_retry()
+    # Péremption des alertes jamais triées (no-op si ALERT_EXPIRE_HOURS=0).
+    from app.services.alert_expiry import start_alert_expiry
+    start_alert_expiry()
 
 
 @app.exception_handler(RateLimitExceeded)

@@ -23,6 +23,12 @@ const ROLE_CONFIG = {
     label: "Observateur",
     styles: "bg-os-card-2 text-os-t2",
   },
+  // Rôle confiné au flux d'alertes : il ne voit que le mur de veille, et le
+  // backend lui refuse tout le reste (cf. require_alerts_feed).
+  alerts: {
+    label: "Poste de veille",
+    styles: "text-os-amber",
+  },
 };
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -225,6 +231,7 @@ function CreateUserModal({ onClose, onSuccess }) {
           <Field label="Rôle">
             <select value={form.role} onChange={set("role")} className={selectCls}>
               <option value="viewer">Observateur</option>
+              <option value="alerts">Poste de veille</option>
               <option value="user">Utilisateur</option>
               <option value="admin">Administrateur</option>
             </select>
@@ -315,6 +322,7 @@ function EditUserModal({ user, onClose, onSuccess }) {
           <Field label="Rôle">
             <select value={form.role} onChange={set("role")} className={selectCls}>
               <option value="viewer">Observateur</option>
+              <option value="alerts">Poste de veille</option>
               <option value="user">Utilisateur</option>
               <option value="admin">Administrateur</option>
             </select>
@@ -492,6 +500,7 @@ export default function UsersPage() {
       admins: users.filter((u) => u.role === "admin").length,
       utilisateurs: users.filter((u) => u.role === "user").length,
       viewers: users.filter((u) => u.role === "viewer").length,
+      veilleurs: users.filter((u) => u.role === "alerts").length,
     }),
     [users]
   );
@@ -602,6 +611,7 @@ export default function UsersPage() {
                     { label: "Admin", value: "admin", count: stats.admins },
                     { label: "Utilisateur", value: "user", count: stats.utilisateurs },
                     { label: "Observateur", value: "viewer", count: stats.viewers },
+                    { label: "Poste de veille", value: "alerts", count: stats.veilleurs },
                   ].map((f) => (
                     <button
                       key={f.value}

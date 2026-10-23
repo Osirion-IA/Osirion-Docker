@@ -1,25 +1,26 @@
 "use client";
 
 /**
- * AlertNotifier — notification globale (toast + son) à la détection d'une
- * PERSONNE blacklistée.
+ * AlertNotifier — annonce GLOBALE des nouvelles alertes : son, et toast sur les
+ * écrans où la grille d'alertes n'est pas déjà sous les yeux.
  *
- * Source des signaux : flux Socket.IO 'metadata' du Core (le même que l'overlay
- * live), donc AUCUNE modification backend/Core requise :
- *   • personne blacklistée → détection { type:'face', alert:true }
- *     (dans cette app, la « blacklist » = la liste des personnes enrôlées
- *      /api/people ; une reconnaissance faciale = un membre de cette liste).
+ * Source des signaux : la sonde partagée lib/alertFeed, commune avec le mur de
+ * veille. Avant, ce composant avait sa propre boucle de scrutation : deux
+ * requêtes toutes les dix secondes pour la même information, et deux détections
+ * concurrentes de la même alerte. La sonde garantit désormais qu'une alerte
+ * n'est annoncée qu'une fois, quel que soit le nombre d'écrans ouverts.
  *
- * Le Core n'abonne qu'UNE caméra par socket → on ouvre un socket léger
- * (métadonnées seules, pas de vidéo) par caméra ACTIVE, découvertes via
- * l'événement 'cameras_list' (qui ne liste que les caméras actives → borné).
+ * Un seul bip par VAGUE d'alertes, pas un par alerte : en production, les
+ * alertes arrivent par paquets (une saturation de file en déclenche plusieurs
+ * d'affilée) et autant de bips superposés ne s'entendent plus comme une alerte.
  *
- * Auto-contenu : aucune dépendance nouvelle (socket.io-client déjà présent, son
- * synthétisé via Web Audio API → pas de fichier audio à embarquer).
+ * Son synthétisé via Web Audio API → aucun fichier audio à embarquer.
  */
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { fetchWithRefresh } from "../../lib/fetchWithRefresh";
+import { subscribeAlertFeed } from "../../lib/alertFeed";
+import { useAuth } from "./AuthContext";
+import { isAlertsOnly } from "./_osirion/nav";
 const MAX_TOASTS = 4;
 const TOAST_TTL = 9000;
 const MUTE_KEY = "osirion-alert-muted";
@@ -77,11 +78,15 @@ function playAlertSound(ctx) {
 export default function AlertNotifier() {
   const [alerts, setAlerts] = useState([]);
   const [muted, setMuted] = useState(false);
+  const user = useAuth();
+  // Poste de veille : la grille d'alertes EST l'écran. Un toast y recouvrirait
+  // les cartes pour répéter ce qu'elles montrent déjà, halo ambre compris. On
+  // garde le son, qui est le seul signal qu'un écran mural ne porte pas.
+  const toastsMasques = isAlertsOnly(user?.role);
 
   const mutedRef = useRef(false);
   const audioCtxRef = useRef(null);
   const timersRef = useRef([]);
-  const seenRef = useRef(new Set());   // ids d'alertes déjà affichées (anti-doublon)
 
   // Charger la préférence « muet » (persistée localement).
   useEffect(() => {
@@ -130,52 +135,40 @@ export default function AlertNotifier() {
     setAlerts((prev) => prev.filter((a) => a.id !== id));
   }, []);
 
-  const addAlert = useCallback((info) => {
+  // Empile un toast. Le son est DÉCOUPLÉ : il est joué une fois par vague par
+  // l'abonnement ci-dessous, pas une fois par toast.
+  const pushToast = useCallback((info) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     setAlerts((prev) => [{ id, time: new Date(), ...info }, ...prev].slice(0, MAX_TOASTS));
-    playSound();
     const t = setTimeout(() => {
       setAlerts((prev) => prev.filter((a) => a.id !== id));
     }, TOAST_TTL);
     timersRef.current.push(t);
-  }, [playSound]);
+  }, []);
 
-  // Récupère périodiquement les nouvelles alertes du backend (créées par le moteur
-  // de règles) et les affiche en toast. Anti-doublon via seenRef ; le 1er passage
-  // marque l'existant comme « vu » (pas de rafale de toasts au chargement).
+  // Abonnement à la sonde partagée. Le premier tour n'annonce rien (il établit
+  // seulement le repère), sinon ouvrir la page sur un arriéré de 400 alertes
+  // déclencherait 400 notifications.
   useEffect(() => {
-    let active = true;
-    let first = true;
     const timers = timersRef.current;
-    const poll = async () => {
-      try {
-        const res = await fetchWithRefresh("/api/alerts?status=new");
-        if (!active || !res?.ok) return;
-        const data = await res.json();
-        const list = Array.isArray(data) ? data : (data.alerts || []);
-        for (const a of list) {
-          if (a.id == null || seenRef.current.has(a.id)) continue;
-          seenRef.current.add(a.id);
-          if (!first) {
-            addAlert({
-              kind: a.kind,
-              severity: a.severity,
-              label: a.label || a.kind,
-              cameraName: a.camera_name || (a.camera_id ? `Caméra ${a.camera_id}` : ""),
-            });
-          }
-        }
-        first = false;
-      } catch { /* backend injoignable : réessai au prochain tick */ }
-    };
-    poll();
-    const id = setInterval(poll, 10000);
+    const stop = subscribeAlertFeed(({ fresh, first }) => {
+      if (first || fresh.length === 0) return;
+      playSound();
+      if (toastsMasques) return;
+      for (const a of fresh) {
+        pushToast({
+          kind: a.kind,
+          severity: a.severity,
+          label: a.label || a.kind,
+          cameraName: a.camera_name || (a.camera_id ? `Caméra ${a.camera_id}` : ""),
+        });
+      }
+    });
     return () => {
-      active = false;
-      clearInterval(id);
+      stop();
       timers.forEach((t) => clearTimeout(t));
     };
-  }, [addAlert]);
+  }, [pushToast, playSound, toastsMasques]);
 
   const toggleMute = () => {
     setMuted((m) => {

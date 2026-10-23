@@ -166,6 +166,17 @@ body {
 .os-anim-spin    { animation: os-spin 1s linear infinite; }
 .os-anim-toastin { animation: os-toastin .28s cubic-bezier(.2,.8,.2,1) both; }
 
+/* Alerte ARRIVÉE SOUS LES YEUX de l'opérateur (mur de veille) : halo ambre qui
+   respire. Un `box-shadow` plutôt qu'une bordure animée — la bordure
+   participerait au calcul de mise en page et ferait vibrer la grille entière.
+   Volontairement lent et de faible amplitude : une dizaine de cartes peuvent
+   pulser en même temps, et un clignotement vif deviendrait alors illisible. */
+@keyframes os-fresh {
+  0%, 100% { box-shadow: 0 0 0 1px var(--os-amber), 0 0 0 3px rgba(245, 166, 35, .22); }
+  50%      { box-shadow: 0 0 0 1px var(--os-amber), 0 0 0 8px rgba(245, 166, 35, 0); }
+}
+.os-anim-fresh { animation: os-fresh 2.4s ease-in-out infinite; }
+
 /* ── Squelettes de chargement ────────────────────────────────────────────────
    Un bloc animé d'un reflet qui balaie la surface. Préféré au simple spinner :
    il occupe la place du contenu à venir, donc la mise en page ne saute pas à
@@ -184,6 +195,12 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .os-skeleton { animation: none; }
   .os-anim-spin, .os-anim-pulse, .os-anim-blink { animation: none; }
+  /* Halo figé sur sa phase la plus visible : la mise en évidence reste lisible
+     sans mouvement — on supprime l'animation, pas l'information. */
+  .os-anim-fresh {
+    animation: none;
+    box-shadow: 0 0 0 1px var(--os-amber), 0 0 0 3px rgba(245, 166, 35, .22);
+  }
 }
 
 /* Chiffres mono tabulaires (compteurs alignés, pas de saut de largeur). */
