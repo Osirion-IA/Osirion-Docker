@@ -104,6 +104,13 @@ export default function AdminLayout({ children }) {
   // doit jamais effacer les cookies pendant qu'un autre onglet est utilisé.
   useEffect(() => {
     if (!user) return;
+    // Poste de veille : JAMAIS de déconnexion pour inactivité. L'écran est
+    // projeté en salle face à un agent qui le REGARDE sans y toucher — et c'est
+    // exactement ce que ce minuteur prend pour de l'inactivité. S'y déclencher
+    // ferait disparaître le mur d'alertes, donc la surveillance elle-même.
+    // L'exemption « vidéo en lecture » plus bas ne couvre pas ce cas : le mur
+    // n'affiche que des captures fixes, aucune balise <video>.
+    if (isAlertsOnly(user.role)) return;
 
     let lastActivity = Date.now();
     let lastSharedWrite = 0;
@@ -166,11 +173,18 @@ export default function AdminLayout({ children }) {
     };
   }, [user, router]);
 
-  if (checking) {
+  // Redirection du poste de veille encore en vol : on NE REND PAS l'écran
+  // demandé. L'effet de redirection ci-dessus s'exécute APRÈS le premier rendu,
+  // si bien que le tableau de bord complet s'affichait pendant une seconde à un
+  // rôle qui n'y a pas droit — et ses requêtes partaient pour revenir en 403.
+  // Vaut pour toutes les entrées : URL tapée, signet, retour navigateur.
+  const redirectionVeille = !!user && isAlertsOnly(user.role) && pathname !== ALERTS_HOME;
+
+  if (checking || redirectionVeille) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-950">
         <p className="text-sm text-gray-500 dark:text-gray-400 animate-pulse">
-          Vérification de la session...
+          {checking ? "Vérification de la session..." : "Ouverture du poste de veille..."}
         </p>
       </div>
     );

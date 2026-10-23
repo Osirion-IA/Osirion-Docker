@@ -12,6 +12,25 @@ const COOKIE_SECURE =
   process.env.COOKIE_SECURE === "false" ? false :
   IS_PROD;
 
+// Rôle porté par l'access token (le backend le place dans `token_data`). On le
+// renvoie au client pour qu'il sache sur quel écran atterrir, sans aller-retour
+// supplémentaire vers /auth/me.
+//
+// La signature n'est PAS vérifiée, et c'est voulu : le jeton vient d'être émis
+// par notre backend dans cette même requête, et cette valeur ne sert qu'à
+// choisir une page d'arrivée. Toute autorisation réelle reste contrôlée côté
+// backend, qui lui vérifie la signature.
+function roleFromToken(accessToken) {
+  try {
+    const payload = accessToken.split(".")[1];
+    if (!payload) return null;
+    const json = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    return typeof json.role === "string" ? json.role : null;
+  } catch {
+    return null;   // jeton illisible : le client retombera sur l'écran par défaut
+  }
+}
+
 function setAuthCookies(res, accessToken, refreshToken) {
   res.cookies.set("access_token", accessToken, {
     httpOnly: true,
@@ -53,7 +72,7 @@ export async function POST(req) {
       );
     }
 
-    const res = NextResponse.json({ success: true });
+    const res = NextResponse.json({ success: true, role: roleFromToken(data.access_token) });
     setAuthCookies(res, data.access_token, data.refresh_token);
     return res;
   } catch {

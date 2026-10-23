@@ -8,6 +8,8 @@ import {
   UserRoundCheck,
 } from "lucide-react";
 
+import { ALERTS_ONLY_ROLE, ALERTS_HOME } from "../../../lib/roles";
+
 export const SECTIONS = [
   {
     key: "surveiller", label: "Surveiller", theme: "light",
@@ -59,8 +61,10 @@ export const SECTIONS = [
 // masquage d'interface : le backend refuse aussi tout le reste à ce rôle
 // (require_viewer ne l'inclut pas). Ici on évite simplement d'afficher des
 // liens qui mèneraient à un refus.
-export const ALERTS_ONLY_ROLE = "alerts";
-export const ALERTS_HOME = "/Osirion/admin/alerts";
+// Les primitives vivent dans lib/roles (sans dépendance aux icônes, donc
+// importables depuis la page de connexion) ; on les re-expose ici pour que les
+// écrans qui lisent déjà la navigation n'aient pas deux sources à consulter.
+export { ALERTS_ONLY_ROLE, ALERTS_HOME, isAlertsOnly } from "../../../lib/roles";
 
 /** Sections visibles pour un rôle donné. */
 export function sectionsForRole(role) {
@@ -70,9 +74,6 @@ export function sectionsForRole(role) {
   if (!alertes) return [];
   return [{ ...surveiller, screens: [alertes] }];
 }
-
-/** Vrai si ce rôle est confiné au seul écran d'alertes. */
-export const isAlertsOnly = (role) => role === ALERTS_ONLY_ROLE;
 
 // Section active déduite du chemin courant (préserve le deep-linking Next.js).
 export function findSection(pathname) {

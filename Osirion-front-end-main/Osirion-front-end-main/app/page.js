@@ -7,6 +7,7 @@
  */
 import { useState } from "react";
 import OsLogo from "./Osirion/admin/_osirion/OsLogo";
+import { homeForRole } from "./lib/roles";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -31,7 +32,12 @@ export default function LoginPage() {
         setIsLoading(false);
         return;
       }
-      window.location.href = "/Osirion/admin/cockpit";
+      // On envoie le poste de veille DIRECTEMENT sur son écran. Auparavant tout
+      // le monde atterrissait sur le cockpit : un rôle confiné voyait donc le
+      // tableau de bord complet s'afficher une seconde, et ses requêtes
+      // partaient pour revenir en 403, avant d'être redirigé.
+      const data = await response.json().catch(() => ({}));
+      window.location.href = homeForRole(data?.role);
     } catch {
       setError("Erreur de connexion au serveur.");
       setIsLoading(false);
