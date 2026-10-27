@@ -9,6 +9,12 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    # Poste de veille : écran mural, projeté en salle, que personne ne reconnecte.
+    # Une session qui expire y fait disparaître la surveillance. Le rôle étant
+    # confiné au seul flux d'alertes (le backend lui refuse tout le reste), la
+    # contrepartie est acceptable — mais elle est réelle : quiconque accède
+    # physiquement à cet écran accède au flux d'alertes, indéfiniment.
+    ALERTS_REFRESH_TOKEN_EXPIRE_DAYS: int = 3650
     FERNET_KEY: str  # Doit être une clé Fernet valide
 
     # AUTH MACHINE-À-MACHINE (Core) — clé de service statique, SANS expiration.

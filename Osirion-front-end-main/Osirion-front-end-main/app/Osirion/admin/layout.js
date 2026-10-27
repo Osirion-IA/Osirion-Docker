@@ -11,6 +11,19 @@ import { isAlertsOnly, ALERTS_HOME } from "./_osirion/nav";
 const LAST_ACTIVITY_KEY = "osirion-session-last-activity";
 const ACTIVITY_WRITE_INTERVAL_MS = 5000;
 
+// Délai entre deux tentatives de reconnexion d'un poste de veille.
+const VEILLE_RETRY_MS = 15000;
+
+// Rôle lu dans le cookie non-httpOnly posé à la connexion. Indispensable AVANT
+// la première réponse de /api/auth/me : sans lui, impossible de savoir qu'un
+// échec concerne un écran mural qu'il faut faire patienter plutôt que
+// déconnecter.
+function roleFromCookie() {
+  if (typeof document === "undefined") return null;
+  const m = document.cookie.match(/(?:^|;\s*)os_role=([^;]*)/);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
 // Lit le cookie non-httpOnly token_expires_at (timestamp ms)
 function getTokenExpiry() {
   if (typeof document === "undefined") return null;
@@ -23,6 +36,7 @@ export default function AdminLayout({ children }) {
   const pathname = usePathname();
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
+  const [reconnexion, setReconnexion] = useState(false);
 
   // Poste de veille : ramené sur son écran s'il atterrit ailleurs — URL tapée à
   // la main, signet, retour navigateur. Le backend refuse déjà les données hors
@@ -34,34 +48,50 @@ export default function AdminLayout({ children }) {
 
   // Vérification initiale de session au montage
   useEffect(() => {
+    let annule = false;
+    let relance = null;
+
+    // Poste de veille : on ne renvoie JAMAIS un écran mural sur la page de
+    // connexion. Un backend redémarré (un déploiement suffit) ou une coupure
+    // réseau de quelques secondes l'y envoyait, et personne n'est devant pour
+    // ressaisir un mot de passe — la surveillance s'arrêtait jusqu'à ce que
+    // quelqu'un le remarque. On réessaie indéfiniment à la place.
+    const echec = () => {
+      if (annule) return;
+      if (isAlertsOnly(roleFromCookie())) {
+        setReconnexion(true);
+        relance = setTimeout(verifySession, VEILLE_RETRY_MS);
+        return;
+      }
+      router.replace("/");
+    };
+
     async function verifySession() {
+      if (annule) return;
       try {
         let res = await fetch("/api/auth/me");
 
         if (res.status === 401) {
           const refresh = await fetch("/api/auth/refresh", { method: "POST" });
-          if (!refresh.ok) {
-            router.replace("/");
-            return;
-          }
+          if (!refresh.ok) { echec(); return; }
           res = await fetch("/api/auth/me");
         }
 
-        if (!res.ok) {
-          router.replace("/");
-          return;
-        }
+        if (!res.ok) { echec(); return; }
 
         const data = await res.json();
+        if (annule) return;
+        setReconnexion(false);
         setUser(data);
       } catch {
-        router.replace("/");
+        echec();
       } finally {
-        setChecking(false);
+        if (!annule) setChecking(false);
       }
     }
 
     verifySession();
+    return () => { annule = true; if (relance) clearTimeout(relance); };
   }, [router]);
 
   // Refresh proactif : planifie un refresh silencieux 5 min avant expiration
@@ -80,6 +110,13 @@ export default function AdminLayout({ children }) {
         const me = await fetch("/api/auth/me");
         if (me.ok) { scheduleNext(); return; }
       } catch { /* */ }
+      // Même principe que ci-dessus : un poste de veille patiente, il ne se
+      // déconnecte pas. Son jeton de rafraîchissement dure dix ans et se
+      // reconduit à chaque tour, donc un échec ici est forcément passager.
+      if (isAlertsOnly(user?.role)) {
+        timer = setTimeout(doRefresh, VEILLE_RETRY_MS);
+        return;
+      }
       router.replace("/");
     }
 
@@ -180,11 +217,13 @@ export default function AdminLayout({ children }) {
   // Vaut pour toutes les entrées : URL tapée, signet, retour navigateur.
   const redirectionVeille = !!user && isAlertsOnly(user.role) && pathname !== ALERTS_HOME;
 
-  if (checking || redirectionVeille) {
+  if (checking || reconnexion || redirectionVeille) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-950">
         <p className="text-sm text-gray-500 dark:text-gray-400 animate-pulse">
-          {checking ? "Vérification de la session..." : "Ouverture du poste de veille..."}
+          {reconnexion ? "Liaison interrompue — reconnexion automatique…"
+            : checking ? "Vérification de la session..."
+            : "Ouverture du poste de veille..."}
         </p>
       </div>
     );

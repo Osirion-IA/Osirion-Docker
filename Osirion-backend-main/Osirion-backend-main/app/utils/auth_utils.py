@@ -46,7 +46,7 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     return encoded_jwt
 
 
-def create_refresh_token(data: dict) -> str:
+def create_refresh_token(data: dict, expires_days: int | None = None) -> str:
     """
     Crée un token JWT de rafraîchissement.
     
@@ -57,7 +57,12 @@ def create_refresh_token(data: dict) -> str:
         Token JWT encodé
     """
     to_encode = data.copy()
-    expire = datetime.utcnow() + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
+    # `expires_days` permet une durée propre à certains comptes (poste de veille :
+    # écran mural qui ne doit jamais retomber sur la page de connexion). Sans lui,
+    # l'expiration gravée dans le JWT primerait sur toute durée allongée en base,
+    # et le jeton serait refusé avant même d'être cherché.
+    jours = settings.REFRESH_TOKEN_EXPIRE_DAYS if expires_days is None else expires_days
+    expire = datetime.utcnow() + timedelta(days=jours)
     
     to_encode.update({
         "exp": expire,

@@ -31,18 +31,41 @@ function roleFromToken(accessToken) {
   }
 }
 
+
+// Poste de veille : écran mural que personne ne reconnecte. Ses cookies doivent
+// survivre à une fermeture du navigateur ou à un redémarrage de la machine —
+// sans `maxAge`, ce sont des cookies de SESSION, perdus au premier reboot.
+// Les autres rôles restent en cookies de session : c'est la bonne valeur par
+// défaut pour un compte à privilèges sur un poste partagé.
+const VEILLE_MAX_AGE = 3650 * 24 * 3600;
+const estVeille = (role) => role === "alerts";
+
 function setAuthCookies(res, accessToken, refreshToken) {
+  const role = roleFromToken(accessToken);
+  const duree = estVeille(role) ? { maxAge: VEILLE_MAX_AGE } : {};
   res.cookies.set("access_token", accessToken, {
     httpOnly: true,
     path: "/",
     sameSite: "strict",
     secure: COOKIE_SECURE,
+    ...duree,
   });
   res.cookies.set("refresh_token", refreshToken, {
     httpOnly: true,
     path: "/",
     sameSite: "strict",
     secure: COOKIE_SECURE,
+    ...duree,
+  });
+  // Lisible par JS : permet au layout de savoir qu'il s'agit d'un poste
+  // de veille avant même la première réponse de /auth/me, donc de réessayer
+  // au lieu de renvoyer un écran mural sur la page de connexion.
+  res.cookies.set("os_role", role || "", {
+    httpOnly: false,
+    path: "/",
+    sameSite: "strict",
+    secure: COOKIE_SECURE,
+    ...duree,
   });
   // Lisible par JS pour planifier le refresh proactif — ne contient que l'horodatage
   res.cookies.set("token_expires_at", String(Date.now() + ACCESS_TOKEN_TTL_MS), {
@@ -50,6 +73,7 @@ function setAuthCookies(res, accessToken, refreshToken) {
     path: "/",
     sameSite: "strict",
     secure: COOKIE_SECURE,
+    ...duree,
   });
 }
 

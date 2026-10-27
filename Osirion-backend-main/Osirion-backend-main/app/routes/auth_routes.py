@@ -80,6 +80,19 @@ async def register(
 # CONNEXION
 # ─────────────────────────────────────────────
 
+def _refresh_days(role: str) -> int:
+    """Durée de vie du refresh token selon le rôle.
+
+    Le poste de veille (« alerts ») tient un écran mural que personne ne
+    reconnecte : sa session ne doit pas expirer. Les autres rôles gardent la
+    durée standard — une session éternelle sur un compte à privilèges serait
+    une faille, pas une commodité.
+    """
+    if role == UserRole.ALERTS.value:
+        return int(getattr(settings, "ALERTS_REFRESH_TOKEN_EXPIRE_DAYS", 3650) or 3650)
+    return settings.REFRESH_TOKEN_EXPIRE_DAYS
+
+
 @router.post("/login", response_model=TokenResponse)
 @limiter.limit(RATE_LIMITS["login"])
 async def login(
@@ -167,13 +180,14 @@ async def login(
     }
     
     access_token = create_access_token(token_data)
-    refresh_token_str = create_refresh_token({"sub": str(user.id),})
+    jours = _refresh_days(user.role)
+    refresh_token_str = create_refresh_token({"sub": str(user.id)}, expires_days=jours)
     
     # Sauvegarder le refresh token en base
     refresh_token = RefreshToken(
         user_id=user.id,
         token=refresh_token_str,
-        expires_at=datetime.utcnow() + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+        expires_at=datetime.utcnow() + timedelta(days=jours),
         device_info=request.headers.get("User-Agent", "Unknown"),
         ip_address=request.client.host if request.client else None
     )
@@ -255,11 +269,15 @@ async def refresh_token(
     db_token.is_revoked = True
     session.add(db_token)
     
-    new_refresh_token_str = create_refresh_token({"sub": str(user.id)})
+    # La rotation doit RECONDUIRE la durée du rôle. Sans cela, le premier
+    # rafraîchissement ramènerait le poste de veille à 7 jours et l'allongement
+    # obtenu à la connexion serait perdu au bout de 25 minutes.
+    jours = _refresh_days(user.role)
+    new_refresh_token_str = create_refresh_token({"sub": str(user.id)}, expires_days=jours)
     new_refresh_token = RefreshToken(
         user_id=user.id,
         token=new_refresh_token_str,
-        expires_at=datetime.utcnow() + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+        expires_at=datetime.utcnow() + timedelta(days=jours),
         device_info=request.headers.get("User-Agent", "Unknown"),
         ip_address=request.client.host if request.client else None
     )
