@@ -37,6 +37,13 @@ export const VERDICT_LABEL = {
   rejected: "Rejetée (faux positif)",
   expired: "Périmée sans traitement",
 };
+// `expired` en gris : personne n'a tranché. Lui donner une couleur de statut
+// le ferait passer pour du travail accompli, ce qu'il n'est pas.
+export const VERDICT_COLOR = {
+  confirmed: "var(--os-green)",
+  rejected: "var(--os-red)",
+  expired: "var(--os-t4)",
+};
 
 // `reason` répète souvent `label` mot pour mot (« Saturation de file d'attente »
 // sous « Saturation de file d'attente — FA (14 pers.) »). On ne l'affiche que

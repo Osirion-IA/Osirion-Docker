@@ -27,13 +27,18 @@ import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { Check, X, Eye, Inbox, Undo2 } from "lucide-react";
 import { fetchWithRefresh } from "../../../lib/fetchWithRefresh";
 import { subscribeAlertFeed, refreshAlertFeed, lastAlertFeed } from "../../../lib/alertFeed";
-import { relative, timeOnly } from "../../../lib/format";
-import { kindLabel, sevColor, snap, placeLabel } from "./alertMeta";
+import { relative, timeOnly, parseUtc } from "../../../lib/format";
+import { kindLabel, sevColor, snap, placeLabel, VERDICT_LABEL, VERDICT_COLOR } from "./alertMeta";
 
 // Durée pendant laquelle une alerte reste signalée comme « nouvelle ».
 const FRESH_MS = 120000;
 // Durée du retour arrière proposé après un tri.
 const UNDO_MS = 9000;
+// Profondeur de l'onglet « Traitées récemment ». Volontairement courte : c'est
+// un moyen de revoir ce qu'on vient de faire, pas une console d'historique —
+// celle-ci reste le Centre d'alertes, côté administrateur.
+const TRAITEES_FENETRE_H = 24;
+const TRAITEES_MAX = 60;
 
 export default function WatchWall() {
   const [list, setList] = useState([]);
@@ -44,6 +49,10 @@ export default function WatchWall() {
   const [undo, setUndo] = useState(null);      // { alert, verbe }
   const [erreur, setErreur] = useState("");
   const [majA, setMajA] = useState(null);
+  // "trier" = la file de travail ; "traitees" = ce qui vient d'être tranché.
+  const [vue, setVue] = useState("trier");
+  const [traitees, setTraitees] = useState([]);
+  const [chargeTraitees, setChargeTraitees] = useState(false);
   const sigRef = useRef("");
 
   // ── Abonnement à la sonde partagée ───────────────────────────────────────
@@ -101,6 +110,27 @@ export default function WatchWall() {
     const t = setTimeout(() => setUndo(null), UNDO_MS);
     return () => clearTimeout(t);
   }, [undo]);
+
+  // Alertes récemment tranchées. Chargées à la demande, hors de la sonde
+  // partagée : celle-ci ne suit que la file à trier, et c'est très bien ainsi
+  // — l'historique n'a pas besoin d'être rafraîchi toutes les dix secondes.
+  const loadTraitees = useCallback(async () => {
+    setChargeTraitees(true);
+    try {
+      const res = await fetchWithRefresh(`/api/alerts?limit=${TRAITEES_MAX}`);
+      const data = res && res.ok ? await res.json() : [];
+      const limite = Date.now() - TRAITEES_FENETRE_H * 3600000;
+      setTraitees(
+        (Array.isArray(data) ? data : []).filter((a) => {
+          if (a.status === "new") return false;      // ça, c'est l'autre onglet
+          const d = parseUtc(a.created_at);
+          return d ? d.getTime() >= limite : false;
+        }),
+      );
+    } finally { setChargeTraitees(false); }
+  }, []);
+
+  useEffect(() => { if (vue === "traitees") loadTraitees(); }, [vue, loadTraitees]);
 
   const post = useCallback(async (id, action, body) => {
     const res = await fetchWithRefresh(`/api/alerts/${id}/${action}`, {
@@ -177,6 +207,23 @@ export default function WatchWall() {
             )}
           </p>
         </div>
+
+        {/* Deux vues, pas un filtre : « À trier » est le travail, « Traitées »
+            sert à revoir ce qu'on vient de faire. Les mélanger reviendrait à
+            rallonger la file de travail avec ce qui en est justement sorti. */}
+        <div className="inline-flex items-center gap-1 rounded-os border border-os-border bg-os-card p-1">
+          {[
+            { id: "trier", label: "À trier", n: ordonnees.length },
+            { id: "traitees", label: "Traitées", n: vue === "traitees" ? traitees.length : null },
+          ].map((v) => (
+            <button key={v.id} onClick={() => setVue(v.id)}
+              className={`rounded-os px-3.5 py-2 text-[13px] font-semibold inline-flex items-center gap-1.5 ${
+                vue === v.id ? "bg-os-primary text-os-on-primary" : "text-os-t3 hover:text-os-t1"}`}>
+              {v.label}
+              {v.n !== null && <span className="os-num text-[11px] opacity-70">{v.n}</span>}
+            </button>
+          ))}
+        </div>
       </div>
 
       {erreur && (
@@ -186,7 +233,26 @@ export default function WatchWall() {
         </div>
       )}
 
-      {loading ? (
+      {vue === "traitees" ? (
+        chargeTraitees ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            {[0, 1, 2, 3].map((i) => <SkeletonCarte key={i} />)}
+          </div>
+        ) : traitees.length === 0 ? (
+          <div className="rounded-os-lg border border-os-border bg-os-card py-20 text-center">
+            <Inbox className="h-10 w-10 mx-auto mb-3 text-os-t4" strokeWidth={1.6} />
+            <p className="text-[14px] text-os-t2 font-semibold">
+              Rien de traité ces dernières {TRAITEES_FENETRE_H} heures
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            {traitees.map((a) => (
+              <Carte key={a.id} alert={a} lecture onVoir={() => setZoom(a)} />
+            ))}
+          </div>
+        )
+      ) : loading ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => <SkeletonCarte key={i} />)}
         </div>
@@ -206,6 +272,7 @@ export default function WatchWall() {
       )}
 
       {zoom && <Loupe alert={zoom} onClose={() => setZoom(null)}
+        lecture={vue === "traitees"}
         onValider={() => trier(zoom, "valider")} onRejeter={() => trier(zoom, "rejeter")}
         busy={busyId === zoom.id} />}
 
@@ -245,7 +312,7 @@ function SkeletonCarte() {
 }
 
 // ── Carte ───────────────────────────────────────────────────────────────────
-function Carte({ alert, neuve, busy, onValider, onRejeter, onVoir }) {
+function Carte({ alert, neuve, busy, lecture, onValider, onRejeter, onVoir }) {
   const image = snap(alert.snapshot_url);
   const lieu = placeLabel(alert);
   return (
@@ -278,8 +345,14 @@ function Carte({ alert, neuve, busy, onValider, onRejeter, onVoir }) {
                      opacity-100 transition-opacity
                      sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
         >
-          <ActionBtn label="Valider" tone="green" busy={busy} onClick={onValider} icon={Check} />
-          <ActionBtn label="Rejeter" tone="red" busy={busy} onClick={onRejeter} icon={X} />
+          {/* Une alerte déjà tranchée ne se re-trie pas depuis cet écran : on
+              n'y propose que de revoir l'image. */}
+          {!lecture && (
+            <>
+              <ActionBtn label="Valider" tone="green" busy={busy} onClick={onValider} icon={Check} />
+              <ActionBtn label="Rejeter" tone="red" busy={busy} onClick={onRejeter} icon={X} />
+            </>
+          )}
           <ActionBtn label="Voir" tone="neutre" onClick={onVoir} icon={Eye} />
         </div>
       </div>
@@ -296,6 +369,14 @@ function Carte({ alert, neuve, busy, onValider, onRejeter, onVoir }) {
         <p className="os-num text-[11px] text-os-t4 mt-1">
           {timeOnly(alert.created_at, { seconds: false })} · {relative(alert.created_at)}
         </p>
+        {/* Le verdict, pas le statut : il dit ce que l'opérateur a jugé, et
+            distingue une alerte réellement tranchée d'une alerte périmée faute
+            d'avoir été regardée. */}
+        {lecture && alert.verdict && (
+          <p className="text-[11px] font-bold mt-1.5" style={{ color: VERDICT_COLOR[alert.verdict] || "var(--os-t4)" }}>
+            {VERDICT_LABEL[alert.verdict] || alert.verdict}
+          </p>
+        )}
       </div>
     </article>
   );
@@ -319,7 +400,7 @@ function ActionBtn({ label, tone, icon: Icon, busy, onClick }) {
 }
 
 // ── Image en grand ──────────────────────────────────────────────────────────
-function Loupe({ alert, onClose, onValider, onRejeter, busy }) {
+function Loupe({ alert, onClose, lecture, onValider, onRejeter, busy }) {
   const image = snap(alert.snapshot_url);
   const lieu = placeLabel(alert);
   return (
@@ -350,10 +431,18 @@ function Loupe({ alert, onClose, onValider, onRejeter, busy }) {
             {timeOnly(alert.created_at, { seconds: false })} · {relative(alert.created_at)}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <ActionBtn label="Valider" tone="green" busy={busy} onClick={onValider} icon={Check} />
-          <ActionBtn label="Rejeter" tone="red" busy={busy} onClick={onRejeter} icon={X} />
-        </div>
+        {lecture ? (
+          alert.verdict && (
+            <p className="text-[13px] font-bold" style={{ color: VERDICT_COLOR[alert.verdict] || "#fff" }}>
+              {VERDICT_LABEL[alert.verdict] || alert.verdict}
+            </p>
+          )
+        ) : (
+          <div className="flex items-center gap-2">
+            <ActionBtn label="Valider" tone="green" busy={busy} onClick={onValider} icon={Check} />
+            <ActionBtn label="Rejeter" tone="red" busy={busy} onClick={onRejeter} icon={X} />
+          </div>
+        )}
       </div>
     </div>
   );
