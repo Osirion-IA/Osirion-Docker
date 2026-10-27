@@ -155,6 +155,8 @@ class ResolverBreakerTests(unittest.TestCase):
         resolver._consecutive_failures = 0
         resolver._open_until = 0.0
         resolver._total_ok = resolver._total_fail = resolver._suppressed = 0
+        resolver._cam_open_until.clear()
+        resolver._cam_failures.clear()
 
     @staticmethod
     def _reply(status=200, url="rtsp://passerelle/flux"):
@@ -216,3 +218,95 @@ class ResolverBreakerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DeviceVsGatewayTests(unittest.TestCase):
+    """Incident du 2026-10-26 — une caméra débranchée ne doit pas aveugler le parc.
+
+    HikCentral répond « → code 129 : The resource is offline » pour un appareil
+    hors ligne, en étant lui-même parfaitement sain. Compter cet échec dans le
+    disjoncteur PARTAGÉ suffisait à suspendre la résolution de toutes les autres
+    caméras : trois appareils morts en ont aveuglé douze pendant 26 heures.
+    """
+
+    def setUp(self):
+        resolver._consecutive_failures = 0
+        resolver._open_until = 0.0
+        resolver._total_ok = resolver._total_fail = resolver._suppressed = 0
+        resolver._cam_open_until.clear()
+        resolver._cam_failures.clear()
+
+    @staticmethod
+    def _reply(status, text="", url="rtsp://passerelle/flux"):
+        class R:
+            status_code = status
+            def __init__(self):
+                self.text = text
+            @staticmethod
+            def json():
+                return {"url": url}
+        return R()
+
+    # Corps exact renvoyé par le backend en production (cf. hikcentral_routes).
+    HORS_LIGNE = ('{"detail":"HikCentral : /artemis/api/video/v1/cameras/previewURLs '
+                  '→ code 129 : The resource is offline"}')
+
+    def test_une_camera_hors_ligne_nouvre_pas_le_disjoncteur_partage(self):
+        reponse = self._reply(502, self.HORS_LIGNE)
+        with patch.object(resolver, "request_with_auth", return_value=reponse):
+            for _ in range(resolver._FAIL_THRESHOLD + 5):
+                self.assertIsNone(resolver.resolve_stream_url(24))
+        sante = resolver.resolver_health()
+        self.assertFalse(sante["hik_backoff_open"],
+                         "une panne d'APPAREIL ne doit pas ouvrir le disjoncteur partagé")
+        self.assertEqual(sante["hik_consecutive_failures"], 0)
+
+    def test_les_cameras_saines_continuent_de_resoudre(self):
+        """Le cœur de l'incident : la 24 est morte, les autres doivent vivre."""
+        with patch.object(resolver, "request_with_auth",
+                          return_value=self._reply(502, self.HORS_LIGNE)):
+            for _ in range(10):
+                resolver.resolve_stream_url(24)
+        with patch.object(resolver, "request_with_auth",
+                          return_value=self._reply(200)) as appel:
+            self.assertEqual(resolver.resolve_stream_url(62), "rtsp://passerelle/flux")
+            self.assertEqual(appel.call_count, 1,
+                             "la caméra saine doit réellement interroger la passerelle")
+
+    def test_la_camera_fautive_est_ecartee_sans_nouvel_appel(self):
+        with patch.object(resolver, "request_with_auth",
+                          return_value=self._reply(502, self.HORS_LIGNE)) as appel:
+            resolver.resolve_stream_url(24)
+            appels = appel.call_count
+            for _ in range(15):
+                self.assertIsNone(resolver.resolve_stream_url(24))
+            self.assertEqual(appel.call_count, appels,
+                             "une caméra écartée ne doit plus solliciter la passerelle")
+
+    def test_un_code_inconnu_reste_une_panne_de_passerelle(self):
+        """Prudence : seuls les codes répertoriés sont imputés à l'appareil.
+
+        Une erreur d'authentification toucherait TOUT le parc ; la traiter comme
+        une panne d'appareil ramènerait le martèlement que ce module évite."""
+        autre = '{"detail":"HikCentral : /artemis/... → code 8 : auth failed"}'
+        with patch.object(resolver, "request_with_auth", return_value=self._reply(502, autre)):
+            for _ in range(resolver._FAIL_THRESHOLD):
+                resolver.resolve_stream_url(24)
+        self.assertTrue(resolver.resolver_health()["hik_backoff_open"])
+
+    def test_une_panne_reseau_reste_une_panne_de_passerelle(self):
+        """Pas de corps HikCentral → la passerelle n'a pas répondu → disjoncteur."""
+        with patch.object(resolver, "request_with_auth", return_value=self._reply(502, "")):
+            for _ in range(resolver._FAIL_THRESHOLD):
+                resolver.resolve_stream_url(24)
+        self.assertTrue(resolver.resolver_health()["hik_backoff_open"])
+
+    def test_le_retour_en_ligne_leve_la_suspension(self):
+        with patch.object(resolver, "request_with_auth",
+                          return_value=self._reply(502, self.HORS_LIGNE)):
+            resolver.resolve_stream_url(24)
+        self.assertEqual(resolver.resolver_health()["hik_cameras_suspended"], 1)
+        resolver._cam_open_until[24] = 0.0          # le backoff s'est écoulé
+        with patch.object(resolver, "request_with_auth", return_value=self._reply(200)):
+            self.assertEqual(resolver.resolve_stream_url(24), "rtsp://passerelle/flux")
+        self.assertEqual(resolver.resolver_health()["hik_cameras_suspended"], 0)
