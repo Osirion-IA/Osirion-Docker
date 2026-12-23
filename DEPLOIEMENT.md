@@ -254,9 +254,14 @@ et le 8189 doivent répondre ; 80, 443, 3000, 5000, 8000, 8554, 8889, 9997 ferm�
 ```bash
 D=https://osirion.qwipercloud.com
 curl -s -o /dev/null -w "%{http_code}\n" $D/                    # 200
-curl -s -o /dev/null -w "%{http_code}\n" $D/core/api/cameras    # 200
-curl -s -o /dev/null -D - -H "Origin: $D" "$D/core/socket.io/?EIO=4&transport=polling" | grep -i access-control   # origine renvoyée
-curl -s -o /dev/null -w "%{http_code}\n" -H "Origin: https://exemple.invalid" "$D/core/socket.io/?EIO=4&transport=polling"   # 400
+# Contrôle d'accès de /core et /webrtc (Caddy forward_auth → backend /auth/gateway).
+# Sans jeton : tout doit répondre 401. Jetons = valeur du cookie access_token
+# d'une session viewer / alerts ouverte dans le navigateur (valables 30 min).
+deploy/verif_acces.sh $D
+OSIRION_JETON_VIEWER=… OSIRION_JETON_ALERTS=… deploy/verif_acces.sh $D
+# CORS du Core, derrière la session : origine étrangère refusée (400).
+curl -s -o /dev/null -w "%{http_code}\n" --cookie "access_token=$OSIRION_JETON_VIEWER" \
+  -H "Origin: https://exemple.invalid" "$D/core/socket.io/?EIO=4&transport=polling"   # 400
 ```
 
 Puis dans un navigateur : connexion, **Mur de caméras** (vidéo + cadres de
@@ -287,6 +292,15 @@ pour voir les flux prêts.
   session est traité comme un poste de veille et « patiente » au lieu de revenir
   à la connexion (corrigé dans `app/api/auth/logout`).
 - **Restaurer un dump partiel tel quel** laisse un schéma incomplet (§ 3.4).
+- **Caddy voit tout le monde comme 127.0.0.1 pour MediaMTX** : une règle MediaMTX
+  fondée sur l'adresse 127.0.0.1 (publication) s'applique donc aussi à tout ce qui
+  passe par `/webrtc`. C'est le filtre `forward_auth` de Caddy qui n'y laisse
+  passer que la lecture WHEP.
+- **`forward_auth` et WebSocket** : sans `header_up -Connection` et
+  `header_up -Upgrade`, la requête d'autorisation part au backend comme une
+  poignée de main WebSocket, refusée en 403 ; Socket.IO retombe alors en polling.
+- **Ordre de déploiement du contrôle d'accès** : le backend (`/auth/gateway`)
+  doit être à jour AVANT de recharger Caddy, sinon toute la vidéo est refusée.
 
 ---
 

@@ -304,6 +304,12 @@ class WebStreamingServer:
         # ── MESURE (chapitre 4) — pilotage de campagne via localhost (hors-ligne)
         # Permet de marquer les scénarios et de poser la vérité terrain sans
         # internet : tout est journalisé dans metrics.jsonl (cf. utils/measurement).
+        # Routes absentes quand la mesure est coupée (MEASURE_ENABLED=false, le cas
+        # en production) : rien à exposer, rien à écrire.
+        if get_measurement().enabled:
+            self._setup_measure_routes()
+
+    def _setup_measure_routes(self):
         @self.app.route('/api/measure/status')
         def measure_status():
             return jsonify(get_measurement().status())

@@ -30,17 +30,43 @@ osirion.qwipercloud.com {
 	# Tout passe par cette seule origine (443) : Cloudflare ne relaie ni le 5000 ni
 	# le 8889. Le frontend le sait (app/lib/publicUrls.js, « mode passerelle ») et
 	# vise ces préfixes, que handle_path retire avant de transmettre.
+	#
+	# Contrôle d'accès : ni le Core ni MediaMTX n'authentifient le navigateur. Avant
+	# de relayer, Caddy demande donc au backend si la requête est autorisée
+	# (forward_auth → GET /auth/gateway/<service>). Le navigateur présente déjà son
+	# cookie de session (même origine) ; le backend applique une liste blanche par
+	# rôle (app/services/gateway_policy.py). Réponse 2xx → relais ; sinon la réponse
+	# du backend (401/403) est renvoyée telle quelle au navigateur.
+	# forward_auth est DANS handle_path : il voit le chemin exact qui partira vers le
+	# service (préfixe retiré) ; aucune requête ne peut atteindre le service sans
+	# être passée par lui.
+	# Les en-têtes Connection/Upgrade sont retirés de la seule requête d'autorisation :
+	# sinon, pour un WebSocket (Socket.IO), le backend reçoit lui-même une poignée de
+	# main WebSocket et la refuse (403). La requête relayée au service les garde.
 
 	# Core : API /api/* (santé caméras, présence, aperçu…) et Socket.IO (overlay
 	# temps réel, /core/socket.io → /socket.io). Les WebSocket passent tels quels.
 	handle_path /core/* {
+		forward_auth 127.0.0.1:8000 {
+			uri /auth/gateway/core
+			header_up -Connection
+			header_up -Upgrade
+		}
 		reverse_proxy 127.0.0.1:5000
 	}
 
 	# MediaMTX : signalisation vidéo WHEP (/webrtc/cam<id>/whep). Seule la
 	# négociation passe ici ; les images, elles, vont directement du serveur au
 	# navigateur (ICE, UDP/TCP 8189 sur l'IP publique), sans transiter par Cloudflare.
+	# La politique n'autorise que la LECTURE (WHEP) : MediaMTX voit Caddy comme
+	# 127.0.0.1, adresse autorisée à publier ; sans ce filtre, un WHIP passé par ici
+	# pourrait remplacer le flux d'une caméra.
 	handle_path /webrtc/* {
+		forward_auth 127.0.0.1:8000 {
+			uri /auth/gateway/webrtc
+			header_up -Connection
+			header_up -Upgrade
+		}
 		reverse_proxy 127.0.0.1:8889
 	}
 

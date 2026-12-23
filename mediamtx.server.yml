@@ -24,11 +24,15 @@ authInternalUsers:
     ips: ['127.0.0.1', '::1']
     permissions:
       - action: publish
-  # Lecture : navigateurs (WebRTC, depuis Internet) et Core (RTSP depuis le
-  # réseau Docker). Le RTSP 8554 reste fermé à l'extérieur par le pare-feu.
+  # Lecture : navigateurs (WebRTC) et Core (RTSP depuis le réseau Docker).
+  # Les navigateurs ne joignent la signalisation WHEP qu'à travers Caddy, qui
+  # contrôle la session (forward_auth) et arrive depuis 127.0.0.1 ; le Core lit
+  # depuis le réseau Docker. Aucune autre adresse ne lit, même si un port se
+  # retrouvait exposé par erreur. NE PAS définir webrtcTrustedProxies : MediaMTX
+  # doit continuer à voir l'adresse de Caddy, pas celle du visiteur.
   - user: any
     pass:
-    ips: []
+    ips: ['127.0.0.1', '::1', '172.16.0.0/12']
     permissions:
       - action: read
   # API (création / mise à jour / suppression à chaud des chemins caméra) :
@@ -76,6 +80,6 @@ webrtcIPsFromInterfacesList: [eth0]
 webrtcAdditionalHosts: []
 
 # Les chemins caméra (cam<id>, preview<id>) sont créés à chaud par le Core via
-# l'API ; aucune déclaration statique ici.
-paths:
-  all_others:
+# l'API ; aucune déclaration statique ici. Pas de `all_others` : un chemin que le
+# Core n'a pas créé n'existe pas, ni en lecture ni en publication.
+paths: {}

@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Request
+from fastapi import APIRouter, Depends, HTTPException, status, Request, Response
 from sqlmodel import Session, select
 from datetime import datetime, timedelta
 from typing import Optional
+import logging
 import secrets
 
 from app.database import engine
@@ -20,8 +21,10 @@ from app.middleware.rate_limit import limiter, RATE_LIMITS
 from app.config import settings
 from app.services.audit_service import record_audit
 from app.services.notification_service import send_email
+from app.services.gateway_policy import decide as gateway_decide
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 def get_session():
@@ -199,6 +202,42 @@ async def login(
         refresh_token=refresh_token_str,
         expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
     )
+
+
+# ─────────────────────────────────────────────
+# PASSERELLE (Caddy forward_auth → Core et MediaMTX)
+# ─────────────────────────────────────────────
+
+@router.get("/gateway/{service}", status_code=204, include_in_schema=False)
+async def gateway(service: str, request: Request):
+    """Autorise ou refuse une requête que Caddy s'apprête à relayer.
+
+    Appelé par Caddy seul, à chaque requête /core/* et /webrtc/*. La politique
+    (liste blanche par rôle) et ses raisons sont dans app/services/gateway_policy.py.
+    Le navigateur présente le cookie `access_token` ; un en-tête Bearer est aussi
+    accepté (scripts de vérification).
+    """
+    token = request.cookies.get("access_token")
+    if not token:
+        auth = request.headers.get("Authorization", "")
+        if auth.startswith("Bearer "):
+            token = auth[len("Bearer "):].strip()
+    method = request.headers.get("X-Forwarded-Method", "")
+    uri = request.headers.get("X-Forwarded-Uri", "")
+
+    code, payload = gateway_decide(service, method, uri, token)
+    headers = {}
+    if payload is not None:
+        headers = {
+            "X-Osirion-User": str(payload.get("sub", "")),
+            "X-Osirion-Role": str(payload.get("role", "")),
+        }
+    if code == 403:
+        logger.warning(
+            "Passerelle : accès refusé (service=%s, méthode=%s, uri=%s, utilisateur=%s, rôle=%s)",
+            service, method, uri[:200], headers.get("X-Osirion-User"), headers.get("X-Osirion-Role"),
+        )
+    return Response(status_code=code, headers=headers)
 
 
 # ─────────────────────────────────────────────
