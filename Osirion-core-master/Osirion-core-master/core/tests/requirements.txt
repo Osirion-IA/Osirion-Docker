@@ -1,0 +1,9 @@
+# Dépendances des tests du Core (CI). Sous-ensemble de requirements-cpu.txt :
+# les tests n'importent ni torch ni ultralytics (mesuré le 2026-12-23), la tâche
+# reste donc légère. Versions alignées sur l'image osirion-core.
+numpy==1.26.4
+scipy==1.17.1
+opencv-python-headless==4.11.0.86
+filterpy==1.4.5
+requests==2.31.0
+python-dotenv==1.2.1

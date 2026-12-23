@@ -1,0 +1,136 @@
+# =============================================================================
+# Intégration continue d'Osirion (lot 6 du plan de sécurité)
+# =============================================================================
+# Quatre tâches indépendantes, à chaque push et à chaque pull request :
+#   backend : tests unitaires (sans base) ;
+#   base    : migrations alembic sur une base pgvector VIDE, puis tests des
+#             verrous de tâches périodiques sur un vrai PostgreSQL ;
+#   core    : tests du Core et invariants de comptage (sans torch) ;
+#   front   : installation, compilation Next.js, audit des dépendances de
+#             production (rappel : compromission d'octobre 2026 via Next.js).
+# Aucun secret réel : clés factices générées à la volée.
+# =============================================================================
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend — tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: Osirion-backend-main/Osirion-backend-main
+    env:
+      SECRET_KEY: ci-cle-factice-non-secrete
+      DATABASE_URL: postgresql+psycopg2://ci:ci@localhost:5432/ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: Osirion-backend-main/Osirion-backend-main/requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Tests unitaires
+        run: |
+          export FERNET_KEY=$(python -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
+          python -m unittest discover -s app/tests -t . -v
+
+  base:
+    name: Base — migrations et verrous
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:pg15
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    defaults:
+      run:
+        working-directory: Osirion-backend-main/Osirion-backend-main
+    env:
+      SECRET_KEY: ci-cle-factice-non-secrete
+      DATABASE_URL: postgresql+psycopg2://ci:ci@localhost:5432/ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: Osirion-backend-main/Osirion-backend-main/requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Migrations sur base vide (alembic upgrade head)
+        run: |
+          export FERNET_KEY=$(python -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
+          alembic upgrade head
+          alembic current | tee /dev/stderr | grep -q "(head)"
+      - name: Verrous des tâches périodiques (PostgreSQL réel)
+        env:
+          OSIRION_TEST_PG: "1"
+        run: |
+          export FERNET_KEY=$(python -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
+          python -m unittest app.tests.test_task_lock -v
+
+  core:
+    name: Core — tests et invariants de comptage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: Osirion-core-master/Osirion-core-master
+    env:
+      API_URL: http://backend-factice:8000/
+      CORE_API_KEY: ci-cle-factice
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: Osirion-core-master/Osirion-core-master/core/tests/requirements.txt
+      - run: pip install -r core/tests/requirements.txt
+      - name: Tests unitaires
+        run: python -m unittest discover -s core/tests -t . -v
+      # Script autonome (unittest discover ne le trouve pas) : code de sortie ≠ 0
+      # si un invariant de comptage casse.
+      - name: Invariants de comptage
+        run: python test_counting_robustness.py
+
+  front:
+    name: Front — compilation et audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: Osirion-front-end-main/Osirion-front-end-main
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: Osirion-front-end-main/Osirion-front-end-main/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - name: Audit des dépendances de production (vulnérabilités élevées et critiques)
+        run: npm audit --omit=dev --audit-level=high
