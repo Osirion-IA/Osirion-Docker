@@ -1,12 +1,12 @@
 "use client";
 
 /**
- * Login Qwiper Sentinel — split : hero sombre (grille technique + logo hexagone) à gauche,
- * carte blanche de connexion à droite. 100 % anonyme : aucune mention de
+ * Connexion Osirion — split : hero sombre (grille technique + œil lumineux Osirion) à
+ * gauche, carte blanche de connexion à droite. 100 % anonyme : aucune mention de
  * reconnaissance faciale. Auto-contenu (aucune image externe → offline + CSP OK).
  */
 import { useState } from "react";
-import OsLogo from "./Osirion/admin/_osirion/OsLogo";
+import OsLogo, { OsLogoStacked } from "./Osirion/admin/_osirion/OsLogo";
 import { homeForRole } from "./lib/roles";
 
 export default function LoginPage() {
@@ -55,15 +55,14 @@ export default function LoginPage() {
         <div className="absolute left-[8%] right-[8%] top-[22%] h-px bg-gradient-to-r from-transparent via-[#02c2fe]/50 to-transparent" />
         <div className="absolute left-[14%] right-[26%] bottom-[24%] h-px bg-gradient-to-r from-transparent via-[#02c2fe]/25 to-transparent" />
         <div className="relative z-10 flex flex-col items-center">
-          <OsLogo height={64} on="dark" product={false} />
-          <p className="mt-6 text-white font-semibold tracking-[0.34em] text-[22px] leading-none pl-[0.34em] whitespace-nowrap">SENTINEL</p>
+          <OsLogoStacked height={230} />
         </div>
       </div>
 
       <div className="flex-1 flex items-center justify-center bg-white p-6 lg:p-16">
         <div className="w-full max-w-[380px]">
           <div className="lg:hidden mb-8">
-            <OsLogo height={26} on="light" />
+            <OsLogo height={34} on="light" />
           </div>
 
           <h1 className="text-[30px] font-bold text-[#2e3b3c] tracking-tight">Bienvenue</h1>
@@ -111,7 +110,7 @@ export default function LoginPage() {
           </form>
 
           {/* <p className="text-[11px] text-[#b3babb] mt-10">
-            © {new Date().getFullYear()} Qwiper Sentinel — Système on-premise
+            © {new Date().getFullYear()} Osirion — Système on-premise
           </p> */}
         </div>
       </div>

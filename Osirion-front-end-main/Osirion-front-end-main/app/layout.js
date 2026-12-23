@@ -2,14 +2,14 @@ import "./globals.css";
 import { ThemeProvider } from "./ThemeProvider";
 import { sora, plexMono } from "./fonts";
 
-// Polices Sora (marque Qwiper) + IBM Plex Mono (chiffres) AUTO-HÉBERGÉES via
+// Polices Sora (charte Osirion) + IBM Plex Mono (chiffres) AUTO-HÉBERGÉES via
 // next/font/local (fichiers .woff2 dans app/fonts/). On n'utilise PAS
 // next/font/google : Google Fonts imposait un téléchargement réseau AU BUILD
 // (`npm run build`) qui cassait la construction de l'image dès que
 // fonts.googleapis.com était injoignable. Le local reste hors-ligne.
 
 export const metadata = {
-  title: "Qwiper Sentinel — Supervision vidéo opérationnelle",
+  title: "Osirion — Supervision vidéo opérationnelle",
   description: "Plateforme d'intelligence opérationnelle vidéo.",
 };
 

@@ -33,13 +33,13 @@ function printSynthesis(sections, meta) {
   const escH = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const secHtml = sections.map((sec) => `
     <section><h2>${escH(sec.title)}</h2><table class="kv">${sec.rows.map((r) => `<tr><td class="k">${escH(r[0])}</td><td class="v">${escH(r[1])}</td></tr>`).join("")}</table></section>`).join("");
-  w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Synthèse d'activité — Qwiper Sentinel</title><style>
+  w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Synthèse d'activité — Osirion</title><style>
     body{font-family:Arial,sans-serif;color:#111;margin:28px;} header{display:flex;justify-content:space-between;border-bottom:2px solid #1c2126;padding-bottom:12px;margin-bottom:18px;}
     h1{font-size:22px;margin:0 0 4px;} .meta{font-size:12px;color:#555;} .brand{font-size:14px;font-weight:bold;letter-spacing:2px;color:#1c2126;}
     section{margin:0 0 18px;break-inside:avoid;} h2{font-size:14px;margin:0 0 8px;padding-bottom:4px;border-bottom:1px solid #e5e7eb;color:#1c2126;}
     table.kv{width:100%;border-collapse:collapse;font-size:13px;} .kv td{padding:5px 6px;border-bottom:1px solid #f0f2f4;} .kv .k{color:#555;width:55%;} .kv .v{font-weight:bold;text-align:right;}
     @media print{body{margin:14mm;} @page{size:A4 portrait;}}
-    </style></head><body><header><div><h1>Synthèse d'activité</h1><div class="meta">Période : ${escH(meta.period)} · Périmètre : ${escH(meta.scope)}</div><div class="meta">Généré le ${escH(meta.generatedAt)}</div></div><div class="brand">QWIPER SENTINEL</div></header>${secHtml}</body></html>`);
+    </style></head><body><header><div><h1>Synthèse d'activité</h1><div class="meta">Période : ${escH(meta.period)} · Périmètre : ${escH(meta.scope)}</div><div class="meta">Généré le ${escH(meta.generatedAt)}</div></div><div class="brand">OSIRION</div></header>${secHtml}</body></html>`);
   w.document.close();
   setTimeout(() => { try { w.focus(); w.print(); } catch { /* */ } }, 300);
 }

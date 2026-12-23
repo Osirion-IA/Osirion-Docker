@@ -11,7 +11,7 @@ export default {
       colors: {
         background: "var(--background)",
         foreground: "var(--foreground)",
-        // ── Palette Qwiper (câblée sur les tokens CSS de globals.css) ───────
+        // ── Palette Osirion (câblée sur les tokens CSS de globals.css) ───────
         os: {
           primary: "var(--os-primary)",
           "primary-hover": "var(--os-primary-hover)",
@@ -43,7 +43,7 @@ export default {
         },
       },
       fontFamily: {
-        // Marque Qwiper : Sora partout, Plex Mono pour les chiffres/métriques
+        // Charte Osirion : Sora partout, Plex Mono pour les chiffres/métriques
         // (chasse fixe → compteurs alignés, cf. app/fonts.js).
         sans: ["var(--font-sora)", "system-ui", "sans-serif"],
         mono: ["var(--font-plex-mono)", "ui-monospace", "monospace"],

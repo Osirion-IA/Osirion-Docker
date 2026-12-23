@@ -1,6 +1,6 @@
 "use client";
 
-// Sidebar Osirion — BLANCHE dans les deux thèmes (blanc de la charte Qwiper) et
+// Sidebar Osirion — BLANCHE dans les deux thèmes (blanc de la charte Osirion) et
 // SEULE chrome de l'application (il n'y a plus de topbar). Trois étages : logo,
 // accordéon de navigation (tous les écrans groupés par section, groupe actif
 // ouvert), menu utilisateur en pied.
@@ -53,9 +53,9 @@ export default function OsSidebar({ sections, activeKey, activePath, alertsCount
         aria-label="Accueil — Cockpit"
         onClick={onClose}
       >
-        {/* Sidebar BLANCHE → logotype en version COULEUR (la version blanche y
-            serait invisible). */}
-        <OsLogo height={24} on="light" />
+        {/* Sidebar BLANCHE → logo en version COULEUR (la version pour fond
+            sombre y serait invisible). */}
+        <OsLogo height={30} on="light" />
       </Link>
 
       <nav className="px-3 py-3 flex-1 min-h-0 overflow-y-auto space-y-1">

@@ -8,9 +8,9 @@
   --app-bg: radial-gradient(circle at top, rgba(0, 0, 0, 0.06), transparent 45%),
     radial-gradient(circle at bottom, rgba(0, 0, 0, 0.08), transparent 45%);
 
-  /* ── MARQUE QWIPER (tokens invariants dans les deux thèmes) ────────────────
-     Source : https://www.qwiper.com/brand — bleu #02c2fe, noir #2e3b3c,
-     gris #f0f1f2, blanc. Toutes les surfaces neutres de l'application sont
+  /* ── CHARTE OSIRION (tokens invariants dans les deux thèmes) ──────────────
+     Bleu #02c2fe (proche du bleu clair du logo), noir #2e3b3c, gris #f0f1f2,
+     blanc. Toutes les surfaces neutres de l'application sont
      dérivées du NOIR de marque (ardoise cyanée, teinte ~185°), pas d'un gris
      neutre : c'est ce qui fait tenir l'ensemble avec le bleu.
 
@@ -21,7 +21,7 @@
                  aplat bleu on écrit en --os-on-primary (5,5:1). Pour du TEXTE
                  (liens), utiliser --os-link, assombri par thème.
        • ROUGE = alertes / seuils dépassés UNIQUEMENT (sémantique, hors marque). */
-  --os-primary: #02c2fe;        /* bleu Qwiper — aplats, accents, état actif */
+  --os-primary: #02c2fe;        /* bleu Osirion — aplats, accents, état actif */
   --os-primary-hover: #00a9e0;
   --os-on-primary: #0d1315;     /* texte/icône POSÉ sur un aplat bleu */
   --os-brand-black: #2e3b3c;
@@ -149,7 +149,7 @@
 body {
   color: var(--foreground);
   background: var(--background);
-  /* Marque Qwiper : Sora (variable exposée par next/font/local), repli système. */
+  /* Charte Osirion : Sora (variable exposée par next/font/local), repli système. */
   font-family: var(--font-sora), system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
 }
 

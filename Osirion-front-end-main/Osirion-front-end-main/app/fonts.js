@@ -1,5 +1,5 @@
 // app/fonts.js
-// Sora (marque Qwiper) + IBM Plex Mono, AUTO-HÉBERGÉES (.woff2 dans app/fonts/)
+// Sora (charte Osirion) + IBM Plex Mono, AUTO-HÉBERGÉES (.woff2 dans app/fonts/)
 // via next/font/local — PAS next/font/google : le build Docker doit rester
 // HORS-LIGNE (Google Fonts au build cassait la construction de l'image).
 //

@@ -42,7 +42,7 @@ function exportExcel(rows, filename, meta) {
   const tbody = rows.map((r) => `<tr>${r.map((c) => `<td style="border:1px solid #ccc;padding:4px 8px;mso-number-format:'\\@';">${escH(c)}</td>`).join("")}</tr>`).join("");
   const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8">` +
     `<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Journal</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->` +
-    `</head><body><p style="font-family:Arial;font-size:13px;"><b>Journal Qwiper Sentinel — ${meta.count} événement(s)</b><br>Généré le ${escH(meta.generatedAt)} — Filtres : ${escH(meta.filters)}</p>` +
+    `</head><body><p style="font-family:Arial;font-size:13px;"><b>Journal Osirion — ${meta.count} événement(s)</b><br>Généré le ${escH(meta.generatedAt)} — Filtres : ${escH(meta.filters)}</p>` +
     `<table border="1" cellspacing="0" cellpadding="0" style="border-collapse:collapse;font-family:Arial;font-size:12px;">${thead}${tbody}</table></body></html>`;
   downloadBlob(new Blob(["\ufeff" + html], { type: "application/vnd.ms-excel;charset=utf-8;" }), `${filename}.xls`);
 }
@@ -53,12 +53,12 @@ function exportPDF(rows, meta) {
   const thead = `<tr>${COLUMNS.map((h) => `<th>${escH(h)}</th>`).join("")}</tr>`;
   const tbody = rows.length ? rows.map((r) => `<tr>${r.map((c) => `<td>${escH(c)}</td>`).join("")}</tr>`).join("")
     : `<tr><td colspan="${COLUMNS.length}" style="text-align:center;color:#888;">Aucun événement</td></tr>`;
-  w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Journal Qwiper Sentinel</title><style>
+  w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Journal Osirion</title><style>
     body{font-family:Arial,sans-serif;color:#111;margin:24px;} header{display:flex;justify-content:space-between;border-bottom:2px solid #1c2126;padding-bottom:12px;margin-bottom:16px;}
     h1{font-size:20px;margin:0 0 4px;} .meta{font-size:12px;color:#555;} .brand{font-size:13px;font-weight:bold;letter-spacing:2px;color:#1c2126;}
     table{width:100%;border-collapse:collapse;font-size:11px;} th{background:#1c2126;color:#fff;text-align:left;padding:6px 8px;} td{border-bottom:1px solid #e5e7eb;padding:5px 8px;}
     tr:nth-child(even) td{background:#f8fafc;} @media print{body{margin:12mm;} @page{size:A4 landscape;}}
-    </style></head><body><header><div><h1>Journal d'événements</h1><div class="meta">Généré le ${escH(meta.generatedAt)}</div><div class="meta">Filtres : ${escH(meta.filters)}</div><div class="meta"><b>${meta.count}</b> événement(s)</div></div><div class="brand">QWIPER SENTINEL</div></header><table><thead>${thead}</thead><tbody>${tbody}</tbody></table></body></html>`);
+    </style></head><body><header><div><h1>Journal d'événements</h1><div class="meta">Généré le ${escH(meta.generatedAt)}</div><div class="meta">Filtres : ${escH(meta.filters)}</div><div class="meta"><b>${meta.count}</b> événement(s)</div></div><div class="brand">OSIRION</div></header><table><thead>${thead}</thead><tbody>${tbody}</tbody></table></body></html>`);
   w.document.close();
   setTimeout(() => { try { w.focus(); w.print(); } catch { /* */ } }, 300);
 }
@@ -66,7 +66,7 @@ function exportPDF(rows, meta) {
 // Point d'entrée : exporte `events` (déjà filtrés) au format demandé.
 export function exportEvents(kind, events, meta) {
   const rows = events.map(eventToRow);
-  const filename = `qwiper-sentinel-journal-${stamp()}`;
+  const filename = `osirion-journal-${stamp()}`;
   if (kind === "csv") exportCSV(rows, filename);
   else if (kind === "excel") exportExcel(rows, filename, meta);
   else if (kind === "pdf") exportPDF(rows, meta);

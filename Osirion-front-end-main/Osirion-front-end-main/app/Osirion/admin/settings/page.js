@@ -107,7 +107,7 @@ export default function SettingsPage() {
   const [dirty, setDirty] = useState(false);
   const [saved, setSaved] = useState(false);
   const [localMsg, setLocalMsg] = useState(null);   // échec d'écriture/lecture du stockage local
-  const [settings, setSettings] = useState({ siteName: "Qwiper Sentinel", sessionTimeout: 30, passwordMinLength: 8 });
+  const [settings, setSettings] = useState({ siteName: "Osirion", sessionTimeout: 30, passwordMinLength: 8 });
 
   const change = (k, v) => { setSettings((p) => ({ ...p, [k]: v })); setDirty(true); };
 
@@ -267,7 +267,7 @@ export default function SettingsPage() {
       <div className="p-6">
         <PageHeader
           title="Paramètres"
-          subtitle="Configuration du système Qwiper Sentinel"
+          subtitle="Configuration du système Osirion"
           actions={!isAdmin || ["hikcentral", "notifications", "horaires"].includes(effectiveTab) ? null : (
             <>
               {dirty && <span className="text-[12px] text-os-amber inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-os-amber os-anim-pulse" /> Non enregistré</span>}

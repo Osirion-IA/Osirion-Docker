@@ -16,7 +16,7 @@ export default function AboutPage() {
 
         <Card className="p-8">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <h2 className="text-[26px] font-bold text-os-t1 leading-tight">Qwiper Sentinel</h2>
+            <h2 className="text-[26px] font-bold text-os-t1 leading-tight">Osirion</h2>
             <span className="os-num shrink-0 rounded-os border border-os-border bg-os-card-2 px-3 py-1.5 text-[13px] text-os-t2">version {VERSION}</span>
           </div>
 
@@ -32,12 +32,12 @@ export default function AboutPage() {
             </div>
             <div>
               <p className="text-os-t4 text-[12px]">Éditeur</p>
-              <p className="text-os-t1 font-semibold mt-0.5">Qwiper</p>
+              <p className="text-os-t1 font-semibold mt-0.5">Osirion</p>
             </div>
           </div>
         </Card>
 
-        <p className="text-[11px] text-os-t4 mt-6 text-center">© {new Date().getFullYear()} Qwiper Sentinel</p>
+        <p className="text-[11px] text-os-t4 mt-6 text-center">© {new Date().getFullYear()} Osirion</p>
       </div>
     </OsShell>
   );
