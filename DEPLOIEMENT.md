@@ -325,9 +325,12 @@ pour voir les flux prêts.
   « Connexion vidéo… » et MediaMTX journalise `reader is too slow` et
   `deadline exceeded`. Ce n'est pas une panne du serveur : vérifier d'abord le
   débit du poste (constaté le 2026-12-23 depuis une ligne à ≈ 1,2 Mb/s).
-- **Statistiques lentes hors cache** : `/analytics/cockpit` ≈ 1,5 s alors que
-  Postgres répond en moins de 0,1 s. Le temps part dans le chargement des objets
-  `Event` en Python (≈ 10 000 par bloc), pas dans la base (§ 9).
+- **Statistiques lentes** : la base n'est presque jamais en cause (moins de
+  0,1 s par bloc). Ce qui coûte, c'est de charger des objets `Event` complets
+  en Python pour n'en lire que deux champs. Lire seulement les colonnes utiles
+  et extraire les champs de `meta` en base (`_event_values`, `_meta_text` dans
+  `analytics_routes.py`) : le Cockpit est passé de 1,5 s à 0,6 s hors cache le
+  2026-12-23.
 
 ---
 
@@ -360,9 +363,9 @@ pour voir les flux prêts.
   `requests` 2.31, `python-dotenv` 1.2.1 (montée = reconstruction de l'image du
   Core).
 - Rapatrier régulièrement les sauvegardes hors du serveur.
-- Statistiques du Cockpit (déclencheur du lot 8 atteint le 2026-12-23) : ne lire
-  que les colonnes utiles et agréger en SQL dans `summary`, `occupancy` et
-  `queue_performance`, plutôt que charger des objets `Event` complets.
+- Statistiques hors Cockpit encore lentes (2026-12-23) : `queue-performance?days=7`
+  ≈ 1,3 s, `camera-status/stats?days=30` ≈ 0,9 s ; même remède que le Cockpit si
+  les pages qui les appellent deviennent gênantes.
 - Capacité CPU pour 15 caméras : piste = faire lire au Core le flux HEVC
   d'origine et ne transcoder que pour le navigateur, à la demande.
 - L'objet de l'e-mail de test des notifications mentionne encore « Qwiper

@@ -357,6 +357,10 @@ logique dans deux services de plus.
     - les heures closes sont lues dans cette table, l'heure en cours dans les événements bruts ;
     - `analytics_routes.py` est découpé par domaine à ce moment-là.
   - On ne restructure pas `event_engine.py` : il est critique et bien testé.
+- **Réponse retenue le 2026-12-23**, après mesure : le temps ne venait pas du volume
+  (136 190 lignes) mais du chargement d'objets `Event` complets en Python. Les blocs du
+  Cockpit lisent désormais seulement les colonnes utiles (voir Suivi). La table horaire
+  reste la réponse si la table `event` approche les 5 millions de lignes.
 
 ---
 
@@ -378,7 +382,7 @@ logique dans deux services de plus.
 | 5 | **déployé** (360fa3a) | 2026-12-23 | Image backend 3,28 Go → 440 Mo (serveur : 3,4 Go → 438 Mo). Modèles retirés archivés hors du dépôt. Vulnérabilités Python corrigées, sauf starlette (passage à FastAPI/Starlette 1.x) et ecdsa/jose, sans correctif publié (ECDSA et JWE non utilisés) |
 | 6 | **écrit, pas encore exécuté sur GitHub** (a3aff78) | 2026-12-23 | Quatre tâches simulées hors GitHub : backend 63/63, base (alembic et verrous), Core 51/51 plus les invariants, front (`next build`, `npm audit` : 0 vulnérabilité avec next 15.5.31 et postcss 8.5.35). La porte demande un push, suspendu tant que le dépôt GitHub est public |
 | 7 | **déployé** (7cf1eaa) | 2026-12-23 | Test à 3 processus : chaque verrou n'est tenu qu'une fois, chaque transition de statut n'est enregistrée qu'une fois, et un autre processus reprend le verrou sans doublon. 76 `datetime.utcnow` remplacés dans 33 fichiers |
-| 8 | **déclencheur atteint, non démarré** | 2026-12-23 | `/analytics/cockpit` hors cache ≈ 1,5 s (de 1,3 à 1,7 s sur 6 mesures) ; table `event` : 136 190 lignes (43 Mo), loin des 5 millions. Profil : Postgres répond en 28 à 83 ms par bloc ; le reste du temps sert à charger ≈ 10 000 objets `Event` par bloc en Python. La pré-agrégation n'est donc pas la bonne réponse : il vaut mieux lire seulement les colonnes utiles et agréger en SQL (`summary`, `occupancy`, `queue_performance`). En attente de décision |
+| 8 | **8.2 déployé** (10ba636, fa12798) ; 8.1 non commencé | 2026-12-23 | Déclencheur atteint : `/analytics/cockpit` hors cache ≈ 1,5 s, pour seulement 136 190 lignes dans `event`. Profil : Postgres répondait en 28 à 83 ms par bloc ; le reste servait à charger ≈ 10 000 objets `Event` par bloc. **Réponse retenue à la place de la table de pré-agrégation** : les 4 blocs du Cockpit ne lisent plus que les colonnes utiles, et les champs de `meta` sont extraits par la base (`->>`). Aucun écart sur 195 cas comparés en production (ancien et nouveau code, même instantané de la base). Cockpit hors cache : 1 545 → 619 ms (médiane). Test `test_cockpit_analytics.py` (7 tests). Restent lents, hors Cockpit : `queue-performance?days=7` ≈ 1,3 s et `camera-status/stats?days=30` ≈ 0,9 s. 8.1 (Playwright) : à faire, avec des caméras sur la pile locale |
 
 Charge du serveur, inchangée par ces lots : Core ≈ 200 % et relais ffmpeg ≈ 175 % (réencodage
 x264 des 11 flux), soit ≈ 3,8 vCPU sur 6.
