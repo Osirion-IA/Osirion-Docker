@@ -3,6 +3,7 @@ from sqlmodel import SQLModel, Field
 from sqlalchemy import Column, JSON, Index
 from typing import Optional, Dict, Any
 from datetime import datetime
+from app.utils.time_utils import utcnow
 
 # Types d'événements supportés (event_type est un VARCHAR libre — ces constantes
 # documentent les valeurs valides et évitent les fautes de frappe côté code).
@@ -60,4 +61,4 @@ class Event(SQLModel, table=True):
     # historique survit à la suppression de sa zone).
     meta: Optional[Dict[str, Any]] = Field(default=None, sa_column=Column(JSON))
 
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    timestamp: datetime = Field(default_factory=utcnow)

@@ -20,6 +20,7 @@ doit pas échouer à cause d'une règle).
 import logging
 import time as _time
 from datetime import datetime, time, timedelta
+from app.utils.time_utils import utcnow
 from typing import Dict, Tuple
 
 from sqlmodel import Session, select
@@ -268,7 +269,7 @@ def evaluate_event(session: Session, event: Event) -> None:
     if not rules:
         return
 
-    now = datetime.utcnow() + timedelta(hours=getattr(settings, "RULE_TZ_OFFSET_HOURS", 0))
+    now = utcnow() + timedelta(hours=getattr(settings, "RULE_TZ_OFFSET_HOURS", 0))
     now_mono = _time.monotonic()
     meta = event.meta or {}
 
@@ -300,7 +301,7 @@ def evaluate_event(session: Session, event: Event) -> None:
         session.add(alert)
         # Observabilité : trace du dernier tir + compteur.
         rule.trigger_count = (rule.trigger_count or 0) + 1
-        rule.last_triggered_at = datetime.utcnow()
+        rule.last_triggered_at = utcnow()
         session.add(rule)
         session.commit()
         session.refresh(alert)
@@ -326,7 +327,7 @@ def _prochain_essai(tentatives: int):
     if tentatives >= NOTIFY_MAX_ATTEMPTS:
         return None
     minutes = _NOTIFY_BACKOFF_MIN[min(tentatives - 1, len(_NOTIFY_BACKOFF_MIN) - 1)]
-    return datetime.utcnow() + timedelta(minutes=minutes)
+    return utcnow() + timedelta(minutes=minutes)
 
 
 def _send_notifications(session: Session, rule: Rule, alert: Alert, channels) -> None:
@@ -358,7 +359,7 @@ def _send_notifications(session: Session, rule: Rule, alert: Alert, channels) ->
 
     alert.notify_attempts = (alert.notify_attempts or 0) + 1
     if sent:
-        alert.notified_at = datetime.utcnow()
+        alert.notified_at = utcnow()
         alert.notified_channel = ",".join(sent)
         alert.notify_next_retry_at = None
         alert.notify_last_error = None

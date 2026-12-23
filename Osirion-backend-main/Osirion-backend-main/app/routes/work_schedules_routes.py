@@ -13,7 +13,7 @@ from sqlmodel import Session, select
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from typing import List, Optional
-from datetime import datetime
+from app.utils.time_utils import utcnow
 
 from app.database import get_session
 from app.models.work_schedule import WorkSchedule
@@ -96,7 +96,7 @@ def update_schedule(
             raise HTTPException(status_code=409, detail="Un régime porte déjà ce nom.")
     for key, value in data.items():
         setattr(schedule, key, value)
-    schedule.updated_at = datetime.utcnow()
+    schedule.updated_at = utcnow()
     session.add(schedule)
     try:
         session.commit()

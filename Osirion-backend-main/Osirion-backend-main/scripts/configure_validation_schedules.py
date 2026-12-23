@@ -4,7 +4,7 @@ Idempotent : peut être relancé sans créer de doublons. Ces groupes H24 serven
 valider la chaîne technique ; ils ne constituent pas encore une vérité RH pour
 les agences dont le statut principal et les horaires réels sont inconnus.
 """
-from datetime import datetime
+from app.utils.time_utils import utcnow
 import sys
 from pathlib import Path
 
@@ -80,7 +80,7 @@ def main() -> None:
                 schedule.segments = SEGMENTS_H24
                 schedule.absence_tolerance_s = 900
                 schedule.is_active = True
-                schedule.updated_at = datetime.utcnow()
+                schedule.updated_at = utcnow()
 
             for zone_id, expected_camera in spec["zones"].items():
                 zone = zones.get(zone_id)
@@ -91,7 +91,7 @@ def main() -> None:
                         f"zone {zone_id}: caméra {zone.camera_id}, attendu {expected_camera}"
                     )
                 zone.work_schedule_id = schedule.id
-                zone.updated_at = datetime.utcnow()
+                zone.updated_at = utcnow()
                 session.add(zone)
                 assigned.add(zone_id)
 
@@ -105,7 +105,7 @@ def main() -> None:
         # silencieux faute de règle clonée. Le cooldown reste calculé par zone.
         for rule in session.exec(select(Rule).where(Rule.trigger == "POST_VACANT")).all():
             rule.work_schedule_id = None
-            rule.updated_at = datetime.utcnow()
+            rule.updated_at = utcnow()
             session.add(rule)
 
         # L'ancien groupe reste en base pour l'historique, mais ne doit plus être
@@ -113,7 +113,7 @@ def main() -> None:
         for schedule in session.exec(select(WorkSchedule)).all():
             if schedule.name not in GROUPS and schedule.name == "UTC+1":
                 schedule.is_active = False
-                schedule.updated_at = datetime.utcnow()
+                schedule.updated_at = utcnow()
                 session.add(schedule)
 
         session.commit()

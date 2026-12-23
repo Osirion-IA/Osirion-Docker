@@ -12,7 +12,8 @@ Endpoints (VIEWER+) :
   - GET /camera-status/stats   : statistiques de disponibilité (agrégées + par caméra).
 """
 from typing import Optional
-from datetime import datetime, timedelta
+from datetime import timedelta
+from app.utils.time_utils import utcnow
 
 from fastapi import APIRouter, Depends, Query
 from sqlmodel import Session, select, text
@@ -109,7 +110,7 @@ def stats(
     _user: User = Depends(require_viewer),
     session: Session = Depends(get_session),
 ):
-    now = datetime.utcnow()
+    now = utcnow()
     since = now - timedelta(days=days)
     meta, target = _targets(session, group_id, camera_id)
 
@@ -197,7 +198,7 @@ def history(
     _user: User = Depends(require_viewer),
     session: Session = Depends(get_session),
 ):
-    now = datetime.utcnow()
+    now = utcnow()
     since = now - timedelta(days=days)
     meta, target = _targets(session, group_id, camera_id)
 

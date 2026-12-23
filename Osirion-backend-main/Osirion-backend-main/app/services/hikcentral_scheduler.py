@@ -18,6 +18,7 @@ from app.config import settings
 from app.database import engine
 from app.services import hikcentral_connector as hik
 from app.services.hikcentral_sync import sync_catalog
+from app.services.task_lock import ExclusiveTask
 
 logger = logging.getLogger(__name__)
 
@@ -31,11 +32,15 @@ def is_running() -> bool:
     return _thread is not None and _thread.is_alive()
 
 
+# Un seul processus synchronise le catalogue (cf. task_lock).
+_verrou = ExclusiveTask("hik-sync")
+
+
 def _loop(interval_s: int) -> None:
     time.sleep(min(interval_s, 60))  # laisse le backend finir de démarrer
     while True:
         try:
-            if hik.is_configured():
+            if hik.is_configured() and _verrou.held():
                 with Session(engine) as session:
                     stats = sync_catalog(session)
                 logger.info("[hik] synchro périodique : %s", stats)

@@ -22,7 +22,8 @@ import logging
 import shutil
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import timedelta
+from app.utils.time_utils import utcnow
 from pathlib import Path
 
 from sqlmodel import Session, select
@@ -31,6 +32,7 @@ from app.config import settings
 from app.database import engine
 from app.models.events import Event
 from app.models.alerts import Alert
+from app.services.task_lock import ExclusiveTask
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +75,7 @@ def purge_older_than(session: Session, days: int) -> dict:
     ici pour être partagée entre l'appel manuel et ce thread — une seule
     implémentation de la suppression, donc un seul comportement à vérifier.
     """
-    cutoff = datetime.utcnow() - timedelta(days=days)
+    cutoff = utcnow() - timedelta(days=days)
     vieux = session.exec(select(Event).where(Event.timestamp < cutoff)).all()
 
     # Une alerte est une preuve métier indépendante : son FK passe à NULL lorsque
@@ -115,10 +117,17 @@ def purge_older_than(session: Session, days: int) -> dict:
             "older_than_days": days}
 
 
+# Un seul processus purge (cf. task_lock).
+_verrou = ExclusiveTask("retention")
+
+
 def _loop(interval_s: int, days: int, seuil_go: float) -> None:
     time.sleep(min(interval_s, 120))  # laisse le backend finir de démarrer
     while True:
         try:
+            if not _verrou.held():
+                time.sleep(interval_s)
+                continue
             with Session(engine) as session:
                 stats = purge_older_than(session, days)
             espace = disk_usage()

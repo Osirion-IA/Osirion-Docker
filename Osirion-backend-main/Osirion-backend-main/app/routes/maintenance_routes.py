@@ -14,7 +14,8 @@ partagent la même implémentation de suppression.
 from fastapi import APIRouter, Depends, Query
 from sqlmodel import Session, select
 from sqlalchemy import func
-from datetime import datetime, timedelta
+from datetime import timedelta
+from app.utils.time_utils import utcnow
 import logging
 
 from app.database import get_session
@@ -33,7 +34,7 @@ def purge_preview(
     session: Session = Depends(get_session),
 ):
     """Combien d'événements seraient supprimés (sans rien supprimer)."""
-    cutoff = datetime.utcnow() - timedelta(days=days)
+    cutoff = utcnow() - timedelta(days=days)
     to_delete = session.exec(
         select(func.count()).select_from(Event).where(Event.timestamp < cutoff)
     ).one()

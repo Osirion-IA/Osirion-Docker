@@ -3,6 +3,7 @@ from sqlmodel import SQLModel, Field, Relationship
 from sqlalchemy import Column, Integer, ForeignKey, CheckConstraint
 from typing import Optional, List, TYPE_CHECKING
 from datetime import datetime
+from app.utils.time_utils import utcnow
 
 if TYPE_CHECKING:
     # Import réservé au typage (évite un cycle d'import : camera_groups importe
@@ -102,7 +103,7 @@ class Camera(SQLModel, table=True):
         ),
     )
 
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
 
     # ── Appartenance aux groupes (N↔N) ────────────────────────────────────────
     groups: List["CameraGroup"] = Relationship(

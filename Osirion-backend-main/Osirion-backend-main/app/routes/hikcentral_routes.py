@@ -10,7 +10,7 @@ Connecteur HikCentral — source de flux caméras.
                                        vérifie la liaison agence + rafraîchit l'URL.
 """
 import logging
-from datetime import datetime
+from app.utils.time_utils import utcnow
 from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
@@ -105,7 +105,7 @@ def put_connection_config(
     row.user_id = (payload.user_id or "").strip() or None
     if payload.app_secret and payload.app_secret.strip():
         row.app_secret_enc = crypter(payload.app_secret.strip())   # (re)chiffre
-    row.updated_at = datetime.utcnow()
+    row.updated_at = utcnow()
     row.updated_by = getattr(admin, "email", None)
     session.add(row)
     session.commit()

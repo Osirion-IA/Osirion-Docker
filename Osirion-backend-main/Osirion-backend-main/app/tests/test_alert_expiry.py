@@ -1,5 +1,6 @@
 import unittest
-from datetime import datetime, timedelta
+from datetime import timedelta
+from app.utils.time_utils import utcnow
 
 from sqlmodel import Session, SQLModel, create_engine
 
@@ -31,7 +32,7 @@ def _session():
 def _alerte(session, *, age_h, status=ALERT_NEW):
     a = Alert(
         kind="queue", label="Saturation de file", status=status,
-        created_at=datetime.utcnow() - timedelta(hours=age_h),
+        created_at=utcnow() - timedelta(hours=age_h),
     )
     session.add(a)
     session.commit()

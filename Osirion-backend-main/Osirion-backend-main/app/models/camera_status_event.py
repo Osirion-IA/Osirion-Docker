@@ -15,6 +15,7 @@ from sqlmodel import SQLModel, Field
 from sqlalchemy import Index
 from typing import Optional
 from datetime import datetime
+from app.utils.time_utils import utcnow
 
 # États (repris de la santé Core).
 CAM_ONLINE = "online"
@@ -36,4 +37,4 @@ class CameraStatusEvent(SQLModel, table=True):
     prev_status: Optional[str] = Field(default=None, max_length=20)
     reconnection_attempts: Optional[int] = Field(default=None)
     reason: Optional[str] = Field(default=None, max_length=255)
-    timestamp: datetime = Field(default_factory=datetime.utcnow, index=True)
+    timestamp: datetime = Field(default_factory=utcnow, index=True)

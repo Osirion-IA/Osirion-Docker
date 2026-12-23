@@ -1,6 +1,7 @@
 from sqlmodel import SQLModel, Field
 from typing import Optional
 from datetime import datetime
+from app.utils.time_utils import utcnow
 from enum import Enum
 
 class UserRole(str, Enum):
@@ -29,7 +30,7 @@ class User(SQLModel, table=True):
     is_verified: bool = Field(default=False)
     
     # Timestamps
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
     updated_at: Optional[datetime] = Field(default=None)
     last_login: Optional[datetime] = Field(default=None)
     
@@ -46,7 +47,7 @@ class RefreshToken(SQLModel, table=True):
     
     # Métadonnées
     expires_at: datetime
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
     
     # Sécurité
     is_revoked: bool = Field(default=False)

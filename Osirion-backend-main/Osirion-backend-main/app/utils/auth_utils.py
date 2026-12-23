@@ -1,4 +1,5 @@
-from datetime import datetime, timedelta
+from datetime import timedelta
+from app.utils.time_utils import utcnow
 from typing import Optional
 from jose import JWTError, jwt
 import bcrypt as _bcrypt
@@ -32,13 +33,13 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     to_encode = data.copy()
     
     if expires_delta:
-        expire = datetime.utcnow() + expires_delta
+        expire = utcnow() + expires_delta
     else:
-        expire = datetime.utcnow() + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+        expire = utcnow() + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     
     to_encode.update({
         "exp": expire,
-        "iat": datetime.utcnow(),
+        "iat": utcnow(),
         "type": "access"
     })
     
@@ -62,11 +63,11 @@ def create_refresh_token(data: dict, expires_days: int | None = None) -> str:
     # l'expiration gravée dans le JWT primerait sur toute durée allongée en base,
     # et le jeton serait refusé avant même d'être cherché.
     jours = settings.REFRESH_TOKEN_EXPIRE_DAYS if expires_days is None else expires_days
-    expire = datetime.utcnow() + timedelta(days=jours)
+    expire = utcnow() + timedelta(days=jours)
     
     to_encode.update({
         "exp": expire,
-        "iat": datetime.utcnow(),
+        "iat": utcnow(),
         "type": "refresh",
         "jti": secrets.token_urlsafe(32)  # Identifiant unique du token
     })
@@ -77,11 +78,11 @@ def create_refresh_token(data: dict, expires_days: int | None = None) -> str:
 
 def create_reset_token(user_id: int, minutes: int = 30) -> str:
     """Token JWT court de réinitialisation de mot de passe (type 'reset')."""
-    expire = datetime.utcnow() + timedelta(minutes=minutes)
+    expire = utcnow() + timedelta(minutes=minutes)
     to_encode = {
         "sub": str(user_id),
         "exp": expire,
-        "iat": datetime.utcnow(),
+        "iat": utcnow(),
         "type": "reset",
     }
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
@@ -158,7 +159,7 @@ def is_account_locked(user) -> bool:
     """
     if user.locked_until is None:
         return False
-    return datetime.utcnow() < user.locked_until
+    return utcnow() < user.locked_until
 
 
 def should_lock_account(failed_attempts: int, max_attempts: int = 5) -> bool:

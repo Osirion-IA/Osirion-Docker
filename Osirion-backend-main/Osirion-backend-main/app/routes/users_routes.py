@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session, select
 from typing import List
-from datetime import datetime
+from app.utils.time_utils import utcnow
 
 from app.database import engine
 from app.models.users import User, UserRole
@@ -152,7 +152,7 @@ def update_user(
         else:
             setattr(user, key, value)
     
-    user.updated_at = datetime.utcnow()
+    user.updated_at = utcnow()
     
     session.add(user)
     session.commit()
@@ -236,7 +236,7 @@ def change_user_role(
     
     old_role = user.role
     user.role = new_role.value
-    user.updated_at = datetime.utcnow()
+    user.updated_at = utcnow()
     
     session.add(user)
     session.commit()
@@ -277,7 +277,7 @@ def toggle_user_active(
         )
     
     user.is_active = not user.is_active
-    user.updated_at = datetime.utcnow()
+    user.updated_at = utcnow()
     
     session.add(user)
     session.commit()

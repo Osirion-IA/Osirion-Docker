@@ -13,7 +13,7 @@ Best-effort : Core injoignable → on saute ce cycle, jamais fatal.
 import logging
 import threading
 import time
-from datetime import datetime
+from app.utils.time_utils import utcnow
 
 import requests
 from sqlmodel import Session, text
@@ -21,6 +21,7 @@ from sqlmodel import Session, text
 from app.config import settings
 from app.database import engine
 from app.models.camera_status_event import CameraStatusEvent
+from app.services.task_lock import ExclusiveTask
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +54,7 @@ def _poll_once() -> None:
     r = requests.get(url, timeout=8)
     r.raise_for_status()
     cams = r.json().get("cameras", [])
-    now = datetime.utcnow()
+    now = utcnow()
     changed = 0
     with Session(engine) as session:
         for c in cams:
@@ -76,11 +77,18 @@ def _poll_once() -> None:
             logger.debug("[camstatus] %d transition(s) enregistrée(s).", changed)
 
 
+# Un seul processus enregistre les transitions (cf. task_lock). À la prise de
+# main, le dernier statut connu est relu en base : un autre processus a pu en
+# enregistrer pendant que celui-ci attendait.
+_verrou = ExclusiveTask("camera-status", on_acquire=_load_last_status)
+
+
 def _loop(interval_s: int) -> None:
     time.sleep(min(interval_s, 20))   # laisse le Core démarrer
     while True:
         try:
-            _poll_once()
+            if _verrou.held():
+                _poll_once()
         except Exception:
             logger.debug("[camstatus] poll échoué (Core injoignable ?)", exc_info=True)
         time.sleep(interval_s)
@@ -96,7 +104,7 @@ def start() -> None:
         if _started:
             return
         _started = True
-        _load_last_status()
+        # Le dernier statut connu est chargé à la prise du verrou (_verrou).
         _thread = threading.Thread(target=_loop, args=(interval,), daemon=True, name="cam-status")
         _thread.start()
     logger.info("[camstatus] enregistreur de statut caméra activé (%d s).", interval)

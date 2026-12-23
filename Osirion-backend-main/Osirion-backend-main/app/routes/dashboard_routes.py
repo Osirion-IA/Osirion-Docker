@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends
 from sqlmodel import Session, select
 from sqlalchemy import func
 from datetime import datetime, timedelta
+from app.utils.time_utils import utcnow
 import logging
 
 from app.database import get_session
@@ -50,7 +51,7 @@ def dashboard(
     events_by_type = {str(t): int(n) for t, n in by_type_rows}
 
     # Série temporelle : événements par jour sur la fenêtre demandée.
-    since = datetime.utcnow().date() - timedelta(days=days - 1)
+    since = utcnow().date() - timedelta(days=days - 1)
     day_rows = session.exec(
         select(func.date(Event.timestamp), func.count())
         .where(Event.timestamp >= datetime.combine(since, datetime.min.time()))

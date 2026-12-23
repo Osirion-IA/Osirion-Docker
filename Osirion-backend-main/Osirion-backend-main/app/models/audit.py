@@ -9,6 +9,7 @@ et ne doit jamais faire échouer l'action métier qu'elle journalise.
 from sqlmodel import SQLModel, Field
 from typing import Optional
 from datetime import datetime
+from app.utils.time_utils import utcnow
 
 
 class AuditLog(SQLModel, table=True):
@@ -22,4 +23,4 @@ class AuditLog(SQLModel, table=True):
     target_id: Optional[str] = Field(default=None, max_length=60)
     detail: Optional[str] = Field(default=None, max_length=512)
     ip_address: Optional[str] = Field(default=None, max_length=45)
-    created_at: datetime = Field(default_factory=datetime.utcnow, index=True)
+    created_at: datetime = Field(default_factory=utcnow, index=True)

@@ -14,6 +14,7 @@ POST /alerts/{id}/notify (cf. notification_service).
 from sqlmodel import SQLModel, Field
 from typing import Optional
 from datetime import datetime
+from app.utils.time_utils import utcnow
 
 # Statuts du workflow d'alerte.
 ALERT_NEW = "new"
@@ -78,4 +79,4 @@ class Alert(SQLModel, table=True):
     # jamais élargir la diffusion à un canal ajouté ultérieurement.
     notify_requested_channels: Optional[str] = Field(default=None, max_length=40)
 
-    created_at: datetime = Field(default_factory=datetime.utcnow, index=True)
+    created_at: datetime = Field(default_factory=utcnow, index=True)

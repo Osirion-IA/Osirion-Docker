@@ -4,7 +4,7 @@ Les règles sont évaluées à l'ingestion d'événement (services/rule_engine).
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 from typing import List
-from datetime import datetime
+from app.utils.time_utils import utcnow
 
 from app.database import get_session
 from app.models.rules import Rule
@@ -71,7 +71,7 @@ def update_rule(rule_id: int, payload: RuleUpdate, _user: User = Depends(require
         data["schedule"] = None
     for key, value in data.items():
         setattr(rule, key, value)
-    rule.updated_at = datetime.utcnow()
+    rule.updated_at = utcnow()
     session.add(rule)
     session.commit()
     session.refresh(rule)

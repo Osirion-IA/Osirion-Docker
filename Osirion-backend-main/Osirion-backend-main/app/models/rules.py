@@ -26,6 +26,7 @@ from sqlmodel import SQLModel, Field
 from sqlalchemy import Column, Integer, ForeignKey, JSON
 from typing import Optional, List, Dict, Any
 from datetime import datetime
+from app.utils.time_utils import utcnow
 
 # Niveaux de sévérité (ordre croissant de gravité).
 SEVERITIES = ("info", "warning", "critical")
@@ -72,5 +73,5 @@ class Rule(SQLModel, table=True):
     last_triggered_at: Optional[datetime] = Field(default=None)
     trigger_count: int = Field(default=0)
     organization_id: Optional[int] = Field(default=None, index=True)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
     updated_at: Optional[datetime] = Field(default=None)

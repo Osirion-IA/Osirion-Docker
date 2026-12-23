@@ -7,7 +7,8 @@ from app.schemas.events_schema import EventRead
 from app.services.saveImage_service import save_image_from_bytes, is_valid_image_format
 from app.middleware.auth_middleware import get_current_active_user, require_viewer
 from typing import List, Optional
-from datetime import datetime, timedelta
+from datetime import timedelta
+from app.utils.time_utils import utcnow
 from sqlalchemy import and_, func, or_
 import json
 import logging
@@ -147,7 +148,7 @@ async def get_presence_history(
     fiable pour la pagination. Les anciennes clôtures sans capture réutilisent
     visuellement la preuve du début de leur épisode, sans modifier l'historique.
     """
-    since = datetime.utcnow() - timedelta(days=days)
+    since = utcnow() - timedelta(days=days)
     scope_filters = [
         Event.event_type.in_(PRESENCE_EVENT_TYPES),
         Event.timestamp >= since,

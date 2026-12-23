@@ -11,6 +11,7 @@ Admin uniquement. Même pattern que hikcentral_routes (config effective + Fernet
 import logging
 import re
 from datetime import datetime
+from app.utils.time_utils import utcnow
 from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException
@@ -147,7 +148,7 @@ def put_notif_config(
             detail="Utilisateur SMTP requis dès qu'un mot de passe est renseigné "
                    "(sans lui, l'authentification ne peut pas être tentée).",
         )
-    row.updated_at = datetime.utcnow()
+    row.updated_at = utcnow()
     row.updated_by = getattr(admin, "email", None)
     session.add(row)
     session.commit()

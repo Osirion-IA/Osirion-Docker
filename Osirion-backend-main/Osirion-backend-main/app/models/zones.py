@@ -18,6 +18,7 @@ from sqlmodel import SQLModel, Field
 from sqlalchemy import Column, Integer, ForeignKey, JSON
 from typing import Optional, List
 from datetime import datetime
+from app.utils.time_utils import utcnow
 
 # Types de zone (documentent l'usage ; VARCHAR libre côté DB).
 ZONE_OCCUPANCY = "occupancy"   # comptage des présents / occupation
@@ -62,7 +63,7 @@ class Zone(SQLModel, table=True):
     )
     organization_id: Optional[int] = Field(default=None, index=True)
     is_active: bool = Field(default=True)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
     updated_at: Optional[datetime] = Field(default=None)
 
 
@@ -84,5 +85,5 @@ class CountLine(SQLModel, table=True):
     in_direction: str = Field(default="positive", max_length=10)
     organization_id: Optional[int] = Field(default=None, index=True)
     is_active: bool = Field(default=True)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
     updated_at: Optional[datetime] = Field(default=None)

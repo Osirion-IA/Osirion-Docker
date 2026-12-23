@@ -26,6 +26,7 @@ from sqlmodel import SQLModel, Field
 from sqlalchemy import Column, JSON
 from typing import Optional, Dict, List
 from datetime import datetime
+from app.utils.time_utils import utcnow
 
 # Clés de `segments` : "0" = lundi … "6" = dimanche. Même convention que
 # datetime.weekday() et que Rule.schedule["days"], pour éviter deux conventions
@@ -59,5 +60,5 @@ class WorkSchedule(SQLModel, table=True):
     absence_tolerance_s: int = Field(default=DEFAUT_TOLERANCE_ABSENCE_S)
 
     is_active: bool = Field(default=True)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
     updated_at: Optional[datetime] = Field(default=None)

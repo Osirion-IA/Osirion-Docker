@@ -22,7 +22,7 @@ canal ajouté plus tard ne doit pas recevoir rétroactivement une alerte qui ne 
 import logging
 import threading
 import time
-from datetime import datetime
+from app.utils.time_utils import utcnow
 
 from sqlmodel import Session, select
 
@@ -35,6 +35,7 @@ from app.services.notification_service import (
     webhook_configured,
 )
 from app.services.rule_engine import NOTIFY_MAX_ATTEMPTS, _prochain_essai
+from app.services.task_lock import ExclusiveTask
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +93,7 @@ def _rejouer(session: Session, alert: Alert, canaux: list) -> bool:
 
     alert.notify_attempts = (alert.notify_attempts or 0) + 1
     if envoyes:
-        alert.notified_at = datetime.utcnow()
+        alert.notified_at = utcnow()
         alert.notified_channel = ",".join(envoyes)
         alert.notify_next_retry_at = None
         alert.notify_last_error = None
@@ -111,7 +112,7 @@ def rejouer_les_echecs(session: Session) -> dict:
         return {"reprises": 0, "reussies": 0, "abandonnees": 0,
                 "motif": "aucun canal de notification configuré"}
 
-    maintenant = datetime.utcnow()
+    maintenant = utcnow()
     en_attente = session.exec(
         select(Alert).where(
             Alert.notified_at.is_(None),
@@ -136,10 +137,17 @@ def rejouer_les_echecs(session: Session) -> dict:
             "abandonnees": abandonnees}
 
 
+# Un seul processus rejoue les notifications : sinon doubles e-mails (cf. task_lock).
+_verrou = ExclusiveTask("notification-retry")
+
+
 def _loop(interval_s: int) -> None:
     time.sleep(min(interval_s, 90))  # laisse le backend finir de démarrer
     while True:
         try:
+            if not _verrou.held():
+                time.sleep(interval_s)
+                continue
             with Session(engine) as session:
                 stats = rejouer_les_echecs(session)
             if stats.get("reprises"):

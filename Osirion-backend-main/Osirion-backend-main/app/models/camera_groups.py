@@ -10,6 +10,7 @@ avec une annotation en chaîne, ce qui évite tout cycle d'import à l'exécutio
 from sqlmodel import SQLModel, Field, Relationship
 from typing import Optional, List
 from datetime import datetime
+from app.utils.time_utils import utcnow
 
 from app.models.cameras import Camera, CameraGroupLink
 
@@ -24,7 +25,7 @@ class CameraGroup(SQLModel, table=True):
     # (mapping area ↔ groupe). Vide = groupe créé manuellement.
     hik_region_code: Optional[str] = Field(default=None, index=True, max_length=64)
 
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
 
     cameras: List[Camera] = Relationship(
         back_populates="groups",

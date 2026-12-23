@@ -7,7 +7,7 @@ l'Event Engine (Phase C) pour occupation, files, attroupement et comptage E/S.
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session, select
 from typing import List, Optional
-from datetime import datetime
+from app.utils.time_utils import utcnow
 
 from app.database import get_session
 from app.models.zones import Zone, CountLine
@@ -155,7 +155,7 @@ def update_zone(
     _validate_schedule_assignment(session, final_kind, final_sid)
     for key, value in data.items():
         setattr(zone, key, value)
-    zone.updated_at = datetime.utcnow()
+    zone.updated_at = utcnow()
     session.add(zone)
     session.commit()
     session.refresh(zone)
@@ -220,7 +220,7 @@ def update_line(
         raise HTTPException(status_code=404, detail="Ligne de comptage non trouvée.")
     for key, value in payload.model_dump(exclude_unset=True).items():
         setattr(line, key, value)
-    line.updated_at = datetime.utcnow()
+    line.updated_at = utcnow()
     session.add(line)
     session.commit()
     session.refresh(line)

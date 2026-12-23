@@ -1,7 +1,8 @@
 import os
 import tempfile
 import unittest
-from datetime import datetime, timedelta
+from datetime import timedelta
+from app.utils.time_utils import utcnow
 from pathlib import Path
 
 from sqlmodel import Session, SQLModel, create_engine, select
@@ -15,7 +16,7 @@ class RetentionTests(unittest.TestCase):
     def test_une_preuve_alerte_survit_a_la_purge_evenement(self):
         engine = create_engine("sqlite://")
         SQLModel.metadata.create_all(engine)
-        old = datetime.utcnow() - timedelta(days=40)
+        old = utcnow() - timedelta(days=40)
         with tempfile.TemporaryDirectory() as tmp:
             previous = os.getcwd()
             os.chdir(tmp)

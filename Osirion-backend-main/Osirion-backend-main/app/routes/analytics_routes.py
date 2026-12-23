@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlmodel import Session, select
 from typing import Optional
 from datetime import datetime, timedelta
+from app.utils.time_utils import utcnow
 from collections import defaultdict
 import math
 
@@ -140,7 +141,7 @@ def footfall(
 ):
     """Entrées / sorties / net par jour (depuis LINE_CROSSED, meta.direction)."""
     scope = _scope_camera_ids(session, group_id, camera_id)
-    since_date = datetime.utcnow().date() - timedelta(days=days - 1)
+    since_date = utcnow().date() - timedelta(days=days - 1)
     since_dt = datetime.combine(since_date, datetime.min.time())
     rows = _events(session, EVENT_LINE_CROSSED, since_dt, camera_ids=scope)
 
@@ -198,7 +199,7 @@ def occupancy(
     """Avec zone_id : série temporelle + moy/max/actuel. Sans : dernière
     occupation connue par zone (fenêtre `hours`). Scopé par agence/caméra."""
     scope = _scope_camera_ids(session, group_id, camera_id)
-    since = datetime.utcnow() - timedelta(hours=hours)
+    since = utcnow() - timedelta(hours=hours)
     rows = _events(session, EVENT_ZONE_OCCUPANCY_CHANGED, since, camera_ids=scope)
 
     if zone_id is not None:
@@ -223,7 +224,7 @@ def occupancy(
                 if dur > 0:
                     tw_num += cur_c * dur; tw_den += dur
                 cur_t, cur_c = t, c
-            dur = (datetime.utcnow() - cur_t).total_seconds()
+            dur = (utcnow() - cur_t).total_seconds()
             if dur > 0:
                 tw_num += cur_c * dur; tw_den += dur
         return {
@@ -257,8 +258,8 @@ def summary(
 ):
     """KPIs du jour pour le dashboard opérationnel. Scopé par agence/caméra."""
     scope = _scope_camera_ids(session, group_id, camera_id)
-    today = datetime.combine(datetime.utcnow().date(), datetime.min.time())
-    since24 = datetime.utcnow() - timedelta(hours=24)
+    today = datetime.combine(utcnow().date(), datetime.min.time())
+    since24 = utcnow() - timedelta(hours=24)
 
     lines = _events(session, EVENT_LINE_CROSSED, today, camera_ids=scope)
     entries = sum(1 for e in lines if (e.meta or {}).get("direction") == "in")
@@ -312,7 +313,7 @@ def by_camera(
     par caméra, et agrégat par site (groupe). Répond à « quelle agence / caméra
     est la plus fréquentée ? ». Scopé par agence/caméra."""
     scope = _scope_camera_ids(session, group_id, camera_id)
-    since_date = datetime.utcnow().date() - timedelta(days=days - 1)
+    since_date = utcnow().date() - timedelta(days=days - 1)
     since_dt = datetime.combine(since_date, datetime.min.time())
     lines = _events(session, EVENT_LINE_CROSSED, since_dt, camera_ids=scope)
     occ = _events(session, EVENT_ZONE_OCCUPANCY_CHANGED, since_dt, camera_ids=scope)
@@ -375,7 +376,7 @@ def incidents(
     centre d'alertes — timeline journalière, répartition par sévérité / type /
     caméra, et taux de résolution du workflow. Scopé par agence/caméra."""
     scope = _scope_camera_ids(session, group_id, camera_id)
-    since_date = datetime.utcnow().date() - timedelta(days=days - 1)
+    since_date = utcnow().date() - timedelta(days=days - 1)
     since_dt = datetime.combine(since_date, datetime.min.time())
     crowd = _events(session, EVENT_CROWD_DETECTED, since_dt, camera_ids=scope)
     astmt = select(Alert).where(Alert.created_at >= since_dt)
@@ -442,7 +443,7 @@ def post_absence(
     classements. Les deux sont rapprochés par ``meta.episode_id``.
     """
     scope = _scope_camera_ids(session, group_id, camera_id)
-    since_date = datetime.utcnow().date() - timedelta(days=days - 1)
+    since_date = utcnow().date() - timedelta(days=days - 1)
     since_dt = datetime.combine(since_date, datetime.min.time())
     raw_vacant = _filter_work_schedule(
         _events(session, EVENT_POST_VACANT, since_dt, camera_ids=scope),
@@ -486,7 +487,7 @@ def post_absence(
     # que l'épisode ouvert le plus récent par zone), et un signal qui date de
     # plus de CURRENT_VACANT_TTL_H heures ne décrit plus le présent.
     CURRENT_VACANT_TTL_H = 24
-    fresh_after = datetime.utcnow() - timedelta(hours=CURRENT_VACANT_TTL_H)
+    fresh_after = utcnow() - timedelta(hours=CURRENT_VACANT_TTL_H)
     latest_open_by_zone = {}
     for event in open_events:
         zid = (event.meta or {}).get("zone_id")
@@ -652,7 +653,7 @@ def staffing(
     un client hors de ces zones n'augmente donc pas artificiellement l'effectif.
     """
     scope = _scope_camera_ids(session, group_id, camera_id)
-    since_date = datetime.utcnow().date() - timedelta(days=days - 1)
+    since_date = utcnow().date() - timedelta(days=days - 1)
     since_dt = datetime.combine(since_date, datetime.min.time())
     low_events = _filter_work_schedule(
         _events(session, EVENT_STAFFING_LOW, since_dt, camera_ids=scope),
@@ -878,7 +879,7 @@ def queue_affluence(
     """Affluence basée sur l'OCCUPATION DES FILES (zones 'queue'), pondérée par la
     durée : profil horaire, heatmap jour×heure, heure de pointe/creux et TOP des
     moments les plus chargés. Filtres agence/caméra/file."""
-    now = datetime.utcnow()
+    now = utcnow()
     since = now - timedelta(days=days)
     zmeta = _target_queue_zones(session, group_id, camera_id, zone_id)
     zids = set(zmeta)
@@ -937,7 +938,7 @@ def queue_performance(
 ):
     """Performance des files : longueur, attente MOYENNE + P90 + max, % au-dessus du
     seuil (SLA), par file ; et CLASSEMENT DES AGENCES par temps d'attente moyen."""
-    now = datetime.utcnow()
+    now = utcnow()
     since = now - timedelta(days=days)
     zmeta = _target_queue_zones(session, group_id, camera_id, None)
     zids = set(zmeta)
@@ -1010,7 +1011,7 @@ def insights(
         de ML. Un indice de `confidence` évite de sur-interpréter peu de données.
     """
     scope = _scope_camera_ids(session, group_id, camera_id)
-    now = datetime.utcnow()
+    now = utcnow()
     since_date = now.date() - timedelta(days=days - 1)
     since_dt = datetime.combine(since_date, datetime.min.time())
     lines = _events(session, EVENT_LINE_CROSSED, since_dt, camera_ids=scope)

@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Request, Response
 from sqlmodel import Session, select
-from datetime import datetime, timedelta
+from datetime import timedelta
+from app.utils.time_utils import utcnow
 from typing import Optional
 import logging
 import secrets
@@ -104,7 +105,7 @@ async def login(
         # Verrouiller le compte si nécessaire
         if should_lock_account(user.failed_login_attempts):
             lock_duration = calculate_lock_duration(user.failed_login_attempts)
-            user.locked_until = datetime.utcnow() + lock_duration
+            user.locked_until = utcnow() + lock_duration
             session.add(user)
             session.commit()
             
@@ -131,7 +132,7 @@ async def login(
     # Réinitialiser les tentatives échouées et mettre à jour last_login
     user.failed_login_attempts = 0
     user.locked_until = None
-    user.last_login = datetime.utcnow()
+    user.last_login = utcnow()
     session.add(user)
     record_audit(
         "login.success", user_id=user.id, user_email=user.email,
@@ -153,7 +154,7 @@ async def login(
     refresh_token = RefreshToken(
         user_id=user.id,
         token=refresh_token_str,
-        expires_at=datetime.utcnow() + timedelta(days=jours),
+        expires_at=utcnow() + timedelta(days=jours),
         device_info=request.headers.get("User-Agent", "Unknown"),
         ip_address=request.client.host if request.client else None
     )
@@ -244,7 +245,7 @@ async def refresh_token(
         )
     
     # Vérifier l'expiration
-    if datetime.utcnow() > db_token.expires_at:
+    if utcnow() > db_token.expires_at:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Refresh token expiré"
@@ -279,7 +280,7 @@ async def refresh_token(
     new_refresh_token = RefreshToken(
         user_id=user.id,
         token=new_refresh_token_str,
-        expires_at=datetime.utcnow() + timedelta(days=jours),
+        expires_at=utcnow() + timedelta(days=jours),
         device_info=request.headers.get("User-Agent", "Unknown"),
         ip_address=request.client.host if request.client else None
     )
@@ -361,7 +362,7 @@ async def change_password(
     
     # Mettre à jour le mot de passe
     current_user.usr_password = hash_password(password_data.new_password)
-    current_user.updated_at = datetime.utcnow()
+    current_user.updated_at = utcnow()
     
     session.add(current_user)
     session.commit()
@@ -432,7 +433,7 @@ async def confirm_password_reset(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Utilisateur introuvable.")
 
     user.usr_password = hash_password(reset.new_password)
-    user.updated_at = datetime.utcnow()
+    user.updated_at = utcnow()
     user.failed_login_attempts = 0
     user.locked_until = None
     session.add(user)

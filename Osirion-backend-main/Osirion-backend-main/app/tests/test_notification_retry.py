@@ -8,7 +8,7 @@ Ces tests verrouillent le comportement attendu : on retente, on finit par
 renoncer explicitement, et une alerte livrée n'est jamais renvoyée.
 """
 import unittest
-from datetime import datetime, timedelta
+from app.utils.time_utils import utcnow
 from unittest.mock import patch
 
 from app.models.alerts import Alert
@@ -27,7 +27,7 @@ from app.services.rule_engine import NOTIFY_MAX_ATTEMPTS, _prochain_essai
 def alerte(**overrides):
     base = dict(id=1, kind="queue", severity="warning", label="File saturée",
                 reason="Saturation de file d'attente", camera_id=65,
-                snapshot_url=None, created_at=datetime.utcnow(),
+                snapshot_url=None, created_at=utcnow(),
                 notify_attempts=0, notified_at=None,
                 notify_requested_channels="email")
     base.update(overrides)
@@ -50,7 +50,7 @@ class SessionFactice:
 class BackoffTests(unittest.TestCase):
     def test_le_delai_croit_puis_on_renonce(self):
         """1, 5, 15, 30 min — puis abandon explicite plutôt qu'une livraison tardive."""
-        avant = datetime.utcnow()
+        avant = utcnow()
         delais = []
         for tentative in range(1, NOTIFY_MAX_ATTEMPTS):
             suivant = _prochain_essai(tentative)
@@ -66,7 +66,7 @@ class BackoffTests(unittest.TestCase):
 class RejouerTests(unittest.TestCase):
     def test_une_reprise_reussie_marque_l_alerte_livree(self):
         a = alerte(notify_attempts=2, notify_last_error="email: DNS timeout",
-                   notify_next_retry_at=datetime.utcnow())
+                   notify_next_retry_at=utcnow())
         with patch.object(nr, "send_email", return_value=(True, "ok")):
             livre = nr._rejouer(SessionFactice(), a, ["email"])
         self.assertTrue(livre)

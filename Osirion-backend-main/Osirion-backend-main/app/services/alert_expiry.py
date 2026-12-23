@@ -20,13 +20,15 @@ occupe, ce n'est pas à ce thread d'en décider.
 import logging
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import timedelta
+from app.utils.time_utils import utcnow
 
 from sqlmodel import Session, select
 
 from app.config import settings
 from app.database import engine
 from app.models.alerts import Alert, ALERT_NEW, ALERT_RESOLVED, VERDICT_EXPIRED
+from app.services.task_lock import ExclusiveTask
 
 logger = logging.getLogger(__name__)
 
@@ -47,10 +49,10 @@ def expire_stale(session: Session, hours: int) -> int:
     """
     if hours <= 0:
         return 0
-    # `created_at` est stocké en UTC naïf (datetime.utcnow) : on compare donc à
+    # `created_at` est stocké en UTC naïf (utcnow) : on compare donc à
     # utcnow, jamais à now() — un décalage de fuseau périmerait ici des alertes
     # fraîches, ou n'en périmerait aucune.
-    cutoff = datetime.utcnow() - timedelta(hours=hours)
+    cutoff = utcnow() - timedelta(hours=hours)
     perimees = session.exec(
         select(Alert).where(Alert.status == ALERT_NEW, Alert.created_at < cutoff)
     ).all()
@@ -63,10 +65,17 @@ def expire_stale(session: Session, hours: int) -> int:
     return len(perimees)
 
 
+# Un seul processus fait expirer les alertes (cf. task_lock).
+_verrou = ExclusiveTask("alert-expiry")
+
+
 def _loop(interval_s: int, hours: int) -> None:
     time.sleep(min(interval_s, 90))  # laisse le backend finir de démarrer
     while True:
         try:
+            if not _verrou.held():
+                time.sleep(interval_s)
+                continue
             with Session(engine) as session:
                 n = expire_stale(session, hours)
             if n:

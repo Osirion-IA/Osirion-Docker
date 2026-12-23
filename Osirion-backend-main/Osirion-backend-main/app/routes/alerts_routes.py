@@ -10,7 +10,7 @@ c'est-à-dire sur action explicite d'un utilisateur. Aucun envoi automatique.
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session, select, func
 from sqlalchemy.orm import selectinload
-from datetime import datetime
+from app.utils.time_utils import utcnow
 from typing import Optional
 from pydantic import BaseModel
 import logging
@@ -183,7 +183,7 @@ def acknowledge_alert(
         raise HTTPException(status_code=404, detail="Alerte non trouvée.")
     alert.status = ALERT_ACKNOWLEDGED
     alert.verdict = VERDICT_CONFIRMED
-    alert.acknowledged_at = datetime.utcnow()
+    alert.acknowledged_at = utcnow()
     alert.acknowledged_by = getattr(current_user, "id", None)
     session.add(alert)
     session.commit()
@@ -208,7 +208,7 @@ def resolve_alert(
         alert.verdict = VERDICT_REJECTED
         # Qui a écarté l'alerte est la trace la plus utile d'un rejet : c'est
         # elle qui permet de revenir sur un faux positif mal jugé.
-        alert.acknowledged_at = alert.acknowledged_at or datetime.utcnow()
+        alert.acknowledged_at = alert.acknowledged_at or utcnow()
         alert.acknowledged_by = alert.acknowledged_by or getattr(current_user, "id", None)
     session.add(alert)
     session.commit()
@@ -285,7 +285,7 @@ def notify_alert(
         raise HTTPException(status_code=400, detail="Canal inconnu (email | webhook | both).")
 
     if ok_channels:
-        alert.notified_at = datetime.utcnow()
+        alert.notified_at = utcnow()
         alert.notified_channel = ",".join(ok_channels)
         session.add(alert)
         session.commit()
