@@ -21,6 +21,7 @@ from app.utils.time_utils import utcnow
 from collections import defaultdict
 import math
 
+from sqlalchemy import func
 from sqlalchemy.orm import selectinload
 
 from app.database import get_session
@@ -56,16 +57,77 @@ def _seconds(value) -> float:
     return max(0.0, result) if math.isfinite(result) else 0.0
 
 
-def _events(session: Session, event_type: str, since: datetime,
-            camera_id: Optional[int] = None, camera_ids=None):
-    stmt = select(Event).where(Event.event_type == event_type, Event.timestamp >= since)
+def _where_events(stmt, event_type: str, since: datetime,
+                  camera_id: Optional[int] = None, camera_ids=None):
+    """Filtre commun : type, fenêtre de temps, puis caméra OU ensemble de caméras."""
+    stmt = stmt.where(Event.event_type == event_type, Event.timestamp >= since)
     if camera_id is not None:
         stmt = stmt.where(Event.camera_id == camera_id)
     elif camera_ids is not None:
         # Filtre par ENSEMBLE de caméras (scope agence). Ensemble vide = aucune
         # donnée (agence sans caméra) → in_([]) génère une condition fausse valide.
         stmt = stmt.where(Event.camera_id.in_(camera_ids))
+    return stmt
+
+
+def _events(session: Session, event_type: str, since: datetime,
+            camera_id: Optional[int] = None, camera_ids=None):
+    stmt = _where_events(select(Event), event_type, since, camera_id, camera_ids)
     return session.exec(stmt.order_by(Event.timestamp)).all()
+
+
+# ── Lecture légère, pour les blocs du Cockpit ────────────────────────────────
+# Charger des objets `Event` complets (ORM + JSON `meta` entier décodé) pour n'en
+# lire que deux ou trois champs coûtait l'essentiel du temps du Cockpit : ≈ 10 000
+# objets par bloc, ≈ 1,5 s hors cache, alors que Postgres répondait en moins de
+# 0,1 s (mesuré en production le 2026-12-23). Ces blocs ne lisent donc que les
+# colonnes utiles, et les champs de `meta` sont extraits par la base.
+
+def _meta_text(key: str):
+    """Champ `key` du JSON `meta`, extrait PAR LA BASE (`->>` en PostgreSQL)."""
+    return Event.meta[key].as_string()
+
+
+def _json_number(value):
+    """Nombre JSON relu depuis `_meta_text` : int si entier, sinon float ; None si
+    absent ou non numérique. Même valeur que le décodage du JSON entier.
+    PostgreSQL renvoie le texte du nombre ; SQLite (tests) renvoie déjà un nombre."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return value if math.isfinite(value) else None
+    try:
+        return int(value)
+    except ValueError:
+        pass
+    try:
+        number = float(value)
+    except ValueError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _json_count(value):
+    """Occupation lue dans `meta.count` ; 0 si absente (comme `meta.get("count", 0)`)."""
+    number = _json_number(value)
+    return 0 if number is None else number
+
+
+def _event_values(session: Session, event_type: str, since: datetime, *columns,
+                  camera_id: Optional[int] = None, camera_ids=None):
+    """Comme `_events`, mais ne rapatrie que `columns` : des tuples légers, dans
+    l'ordre chronologique (à horodatage égal, l'ordre d'insertion)."""
+    # Avec une seule colonne, SQLModel renverrait des scalaires au lieu de tuples.
+    assert len(columns) >= 2, "_event_values attend au moins deux colonnes"
+    stmt = _where_events(select(*columns), event_type, since, camera_id, camera_ids)
+    return session.exec(stmt.order_by(Event.timestamp, Event.id)).all()
+
+
+def _event_count(session: Session, event_type: str, since: datetime, camera_ids=None) -> int:
+    """Nombre d'événements, compté par la base."""
+    stmt = _where_events(select(func.count()).select_from(Event), event_type, since,
+                         camera_ids=camera_ids)
+    return session.exec(stmt).one()
 
 
 def _scope_camera_ids(session: Session, group_id: Optional[int], camera_id: Optional[int]):
@@ -200,21 +262,24 @@ def occupancy(
     occupation connue par zone (fenêtre `hours`). Scopé par agence/caméra."""
     scope = _scope_camera_ids(session, group_id, camera_id)
     since = utcnow() - timedelta(hours=hours)
-    rows = _events(session, EVENT_ZONE_OCCUPANCY_CHANGED, since, camera_ids=scope)
+    rows = [
+        (t, _json_number(zid), zname, _json_count(count))
+        for t, zid, zname, count in _event_values(
+            session, EVENT_ZONE_OCCUPANCY_CHANGED, since, Event.timestamp,
+            _meta_text("zone_id"), _meta_text("zone_name"), _meta_text("count"),
+            camera_ids=scope)
+    ]
 
     if zone_id is not None:
-        pts = [
-            {"t": e.timestamp.isoformat(), "count": (e.meta or {}).get("count", 0)}
-            for e in rows if (e.meta or {}).get("zone_id") == zone_id
-        ]
+        pts = [{"t": t.isoformat(), "count": count}
+               for t, zid, _, count in rows if zid == zone_id]
         counts = [p["count"] for p in pts]
         # Moyenne PONDÉRÉE PAR LA DURÉE : l'occupation est un ÉTAT, pas un évènement
         # — la moyenne brute des transitions serait fausse. On reconstruit la
         # fonction en escalier et on intègre.
         tw_num = tw_den = 0.0
         evs_sorted = sorted(
-            ((e.timestamp, (e.meta or {}).get("count", 0)) for e in rows
-             if (e.meta or {}).get("zone_id") == zone_id),
+            ((t, count) for t, zid, _, count in rows if zid == zone_id),
             key=lambda x: x[0],
         )
         if evs_sorted:
@@ -236,14 +301,13 @@ def occupancy(
         }
 
     latest = {}
-    for e in rows:
-        zid = (e.meta or {}).get("zone_id")
+    for t, zid, zname, count in rows:
         if zid is not None:
             latest[zid] = {
                 "zone_id": zid,
-                "zone_name": (e.meta or {}).get("zone_name"),
-                "count": (e.meta or {}).get("count", 0),
-                "t": e.timestamp.isoformat(),
+                "zone_name": zname,
+                "count": count,
+                "t": t.isoformat(),
             }
     return {"zones": list(latest.values())}
 
@@ -261,25 +325,29 @@ def summary(
     today = datetime.combine(utcnow().date(), datetime.min.time())
     since24 = utcnow() - timedelta(hours=24)
 
-    lines = _events(session, EVENT_LINE_CROSSED, today, camera_ids=scope)
-    entries = sum(1 for e in lines if (e.meta or {}).get("direction") == "in")
-    exits = sum(1 for e in lines if (e.meta or {}).get("direction") == "out")
-    crowd = len(_events(session, EVENT_CROWD_DETECTED, today, camera_ids=scope))
+    lines = _event_values(session, EVENT_LINE_CROSSED, today, Event.id,
+                          _meta_text("direction"), camera_ids=scope)
+    entries = sum(1 for _, direction in lines if direction == "in")
+    exits = sum(1 for _, direction in lines if direction == "out")
+    crowd = _event_count(session, EVENT_CROWD_DETECTED, today, camera_ids=scope)
 
-    occ = _events(session, EVENT_ZONE_OCCUPANCY_CHANGED, since24, camera_ids=scope)
+    occ = _event_values(session, EVENT_ZONE_OCCUPANCY_CHANGED, since24,
+                        _meta_text("zone_id"), _meta_text("count"), camera_ids=scope)
     latest = {}
-    for e in occ:
-        zid = (e.meta or {}).get("zone_id")
+    for zid, count in occ:
+        zid = _json_number(zid)
         if zid is not None:
-            latest[zid] = (e.meta or {}).get("count", 0)
+            latest[zid] = _json_count(count)
     current_occupancy = sum(latest.values())
 
-    dwell = _events(session, EVENT_ZONE_DWELL, today, camera_ids=scope)
+    dwell = _event_values(session, EVENT_ZONE_DWELL, today,
+                          _meta_text("zone_id"), _meta_text("dwell_s"), camera_ids=scope)
     qids = {z.id for z in session.exec(select(Zone).where(Zone.kind == ZONE_QUEUE)).all()}
-    qwaits = [
-        (e.meta or {}).get("dwell_s") for e in dwell
-        if (e.meta or {}).get("zone_id") in qids and (e.meta or {}).get("dwell_s") is not None
-    ]
+    qwaits = []
+    for zid, wait in dwell:
+        wait = _json_number(wait)
+        if _json_number(zid) in qids and wait is not None:
+            qwaits.append(wait)
 
     # « Présents » fiable : l'occupation par zone est un compte INSTANTANÉ (jamais
     # négatif, sans dérive) → on la privilégie dès qu'au moins une zone d'occupation
@@ -945,19 +1013,20 @@ def queue_performance(
     if not zids:
         return {"days": days, "wait_threshold_s": wait_threshold_s, "queues": [], "agencies": []}
 
-    dwell = _events(session, EVENT_ZONE_DWELL, since)
-    occ = _events(session, EVENT_ZONE_OCCUPANCY_CHANGED, since)
+    dwell = _event_values(session, EVENT_ZONE_DWELL, since,
+                          _meta_text("zone_id"), _meta_text("dwell_s"))
+    occ = _event_values(session, EVENT_ZONE_OCCUPANCY_CHANGED, since,
+                        _meta_text("zone_id"), _meta_text("count"))
     waits = defaultdict(list)
-    for e in dwell:
-        zid = (e.meta or {}).get("zone_id")
-        w = (e.meta or {}).get("dwell_s")
+    for zid, w in dwell:
+        zid, w = _json_number(zid), _json_number(w)
         if zid in zids and w is not None:
             waits[zid].append(w)
     last_len = {}
-    for e in occ:
-        zid = (e.meta or {}).get("zone_id")
+    for zid, count in occ:
+        zid = _json_number(zid)
         if zid in zids:
-            last_len[zid] = (e.meta or {}).get("count", 0)
+            last_len[zid] = _json_count(count)
 
     def _p90(vals):
         if not vals:
