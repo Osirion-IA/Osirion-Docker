@@ -132,9 +132,9 @@ parcours normal ne demande donc aucun changement dans le front.
 
 **Porte de vérification**
 
-- [ ] tests unitaires de `/auth/gateway` verts ;
-- [ ] `verif_acces.sh` entièrement vert sur `https://osirion.qwipercloud.com` ;
-- [ ] page Live avec un compte `viewer` : la vidéo et le calque temps réel fonctionnent ;
+- [x] tests unitaires de `/auth/gateway` verts ;
+- [x] `verif_acces.sh` entièrement vert sur `https://osirion.qwipercloud.com` ;
+- [x] page Live avec un compte `viewer` : la vidéo et le calque temps réel fonctionnent ; *(Chrome sans interface, voir Suivi ; à revoir dans un vrai navigateur)*
 - [ ] page Zones : la prévisualisation fonctionne en `admin` et en `user`, et renvoie `403` en `viewer` ;
 - [ ] poste mis en veille plus de 30 minutes puis réveillé : la vidéo et le calque reprennent
   sans recharger la page.
@@ -186,8 +186,8 @@ parcours normal ne demande donc aucun changement dans le front.
 **Porte de vérification**
 
 - [ ] les pages Alertes, Présence et Veille affichent les captures ;
-- [ ] `/api/images?path=snapshots/<nom>` renvoie `401` sans session ;
-- [ ] `/api/images?path=openapi.json` renvoie `400` ;
+- [x] `/api/images?path=snapshots/<nom>` renvoie `401` sans session ;
+- [x] `/api/images?path=openapi.json` renvoie `400` ;
 - [ ] l'e-mail d'alerte contient toujours la capture en pièce jointe (lue sur le disque, sans passer
   par HTTP).
 
@@ -216,11 +216,11 @@ parcours normal ne demande donc aucun changement dans le front.
 
 **Porte de vérification**
 
-- [ ] `POST /auth/register` renvoie `404`, testé depuis le conteneur backend ;
+- [x] `POST /auth/register` renvoie `404`, testé depuis le conteneur backend ;
 - [ ] la connexion fonctionne pour chaque rôle ;
-- [ ] aucun processus de rechargement (`watchfiles`) dans le conteneur backend ;
+- [x] aucun processus de rechargement (`watchfiles`) dans le conteneur backend ;
 - [ ] l'ancien mot de passe admin est refusé ;
-- [ ] `ssh -o PubkeyAuthentication=no` est refusé.
+- [x] `ssh -o PubkeyAuthentication=no` est refusé.
 
 ---
 
@@ -251,9 +251,9 @@ logique dans deux services de plus.
 
 **Porte de vérification**
 
-- [ ] depuis un autre poste du LAN, les ports 3000, 5000, 8000 et 8889 sont refusés ;
-- [ ] `http://<hôte>/` fonctionne : connexion, vidéo, calque ;
-- [ ] `verif_acces.sh http://<hôte>` est entièrement vert.
+- [x] depuis un autre poste du LAN, les ports 3000, 5000, 8000 et 8889 sont refusés ; *(testé par l'IP LAN du banc)*
+- [x] `http://<hôte>/` fonctionne : connexion, vidéo, calque ;
+- [x] `verif_acces.sh http://<hôte>` est entièrement vert.
 
 ---
 
@@ -285,10 +285,10 @@ logique dans deux services de plus.
 
 **Porte de vérification**
 
-- [ ] tests backend 40/40 ;
-- [ ] `alembic upgrade head` réussit sur une base `pgvector:pg15` vide ;
-- [ ] taille de l'image mesurée avant et après, résultat noté ici ;
-- [ ] démarrage et `verif_acces.sh` verts sur le serveur.
+- [x] tests backend 40/40 ; *(63/63 aujourd'hui)*
+- [x] `alembic upgrade head` réussit sur une base `pgvector:pg15` vide ;
+- [x] taille de l'image mesurée avant et après, résultat noté ici ; *3,28 Go → 440 Mo*
+- [x] démarrage et `verif_acces.sh` verts sur le serveur.
 
 ---
 
@@ -332,9 +332,9 @@ logique dans deux services de plus.
 
 **Porte de vérification**
 
-- [ ] avec deux workers uvicorn lancés en test, chaque tâche ne s'exécute qu'une fois par cycle ;
-- [ ] tests backend et Core verts ;
-- [ ] `grep -rn "utcnow()" app` ne trouve plus rien d'autre que l'utilitaire.
+- [x] avec deux workers uvicorn lancés en test, chaque tâche ne s'exécute qu'une fois par cycle ;
+- [x] tests backend et Core verts ;
+- [x] `grep -rn "utcnow()" app` ne trouve plus rien d'autre que l'utilitaire.
 
 ---
 
@@ -371,11 +371,14 @@ logique dans deux services de plus.
 
 | Lot | État | Date | Note |
 |---|---|---|---|
-| 1 | **déployé** (412d957) ; Core non redémarré, `web_streaming.py` chargé au prochain redémarrage | 2026-12-23 | En production : `verif_acces.sh` conforme sans session, en viewer et en alerts ; lecture WHEP réelle acceptée ; les 11 chemins MediaMTX recréés en 40 s. Sauvegardes : `/opt/osirion/backups/*.avant-lot1`. Reste : vérifier la page Live dans un vrai navigateur. Banc local : backend 53/53, Core 47/47 ; banc local (Caddy 2.11.9, MediaMTX 1.19.2, backend réel, Core simulé) : `verif_acces.sh` conforme. Faille WHIP de la config actuelle reproduite. Piège trouvé : `forward_auth` cassait le WebSocket → `header_up -Connection/-Upgrade`. Front : aucun changement (reconnexion Socket.IO et reprise WHEP déjà automatiques) |
-| 2 | prêt, testé en local, **non déployé** | 2026-12-23 | Inventaire serveur : 6 087 captures, toutes `snapshots/<32 hex>.jpg` (874 alertes, tous les événements) ; `uploads` et `cropped` **vides**. Backend 57/57 ; banc (vraie base migrée, backend en production) : route `/api/images` réelle exécutée sous Node, conforme. Build local du front impossible (npm interrompu par le réseau local) : la compilation se fera sur le serveur |
-| 3 | code prêt, testé en local, **non déployé** | 2026-12-23 | `/auth/register` supprimée (404 sur banc), CORS sans repli, `UVICORN_RELOAD=false`. Comptes en base : 1 compte `alerts` actif non vérifié → confirmé : ne PAS imposer `is_verified`. Restent 3.4 (mot de passe admin, SSH) |
-| 4 | à faire | | |
-| 5 | à faire | | |
-| 6 | à faire | | |
-| 7 | à faire | | |
-| 8 | sur déclencheur | | |
+| 1 | **déployé** (412d957) | 2026-12-23 | `verif_acces.sh` conforme en production, sans session, en `viewer` et en `alerts`. Piège trouvé sur banc : `forward_auth` cassait le WebSocket → `header_up -Connection/-Upgrade`. Page Live en `viewer` (Chrome sans interface, depuis mon poste) : les 11 caméras en ligne lues en WebRTC, calque affiché, mais 4 tuiles seulement en simultané, car ma ligne ne reçoit que ≈ 1,2 Mb/s pour 7,2 Mb/s de flux. **Reste** : contrôle dans un vrai navigateur sur une bonne connexion ; veille de plus de 30 min |
+| 2 | **déployé** (115981d) | 2026-12-23 | Volumes `uploads` et `cropped` supprimés après contrôle (0 fichier, aucun conteneur). Capture réelle : `200 image/jpeg` en `viewer` et en `alerts` (compte non vérifié), `401` sans session. **Reste** : pages Alertes, Présence et Veille dans un navigateur ; e-mail d'alerte avec pièce jointe |
+| 3 | **déployé** (115981d) | 2026-12-23 | `OSIRION_ENV=production`, uvicorn sans `--reload` ; `/auth/register`, `/docs` et `/openapi.json` → `404`. SSH : connexion par mot de passe refusée (`PasswordAuthentication no`, `PermitRootLogin prohibit-password`). ⚠ **Le compte `admin@osirion.app` utilise toujours l'ancien mot de passe par défaut** (vérifié par bcrypt) : à changer |
+| 4 | **déployé** (189bbde) | 2026-12-23 | `Caddyfile.commun` importé par `Caddyfile.server` (configuration compilée identique) et par `Caddyfile.lan` (port 80). Relais ffmpeg publiés avec l'identifiant `relais` (`MEDIAMTX_PUBLISH_PASS`, hexadécimal : ffmpeg ne décode pas un mot de passe encodé). Banc LAN : 3000, 5000, 8000 et 8889 refusés depuis l'IP LAN, page Live par la passerelle (vidéo et calque). Production : 11 chemins sur 11 prêts, 11 relais authentifiés, aucun échec d'authentification ; publication sans identifiant refusée (WHIP `401`, RTSP refusé) |
+| 5 | **déployé** (360fa3a) | 2026-12-23 | Image backend 3,28 Go → 440 Mo (serveur : 3,4 Go → 438 Mo). Modèles retirés archivés hors du dépôt. Vulnérabilités Python corrigées, sauf starlette (passage à FastAPI/Starlette 1.x) et ecdsa/jose, sans correctif publié (ECDSA et JWE non utilisés) |
+| 6 | **écrit, pas encore exécuté sur GitHub** (a3aff78) | 2026-12-23 | Quatre tâches simulées hors GitHub : backend 63/63, base (alembic et verrous), Core 51/51 plus les invariants, front (`next build`, `npm audit` : 0 vulnérabilité avec next 15.5.31 et postcss 8.5.35). La porte demande un push : rien n'est poussé |
+| 7 | **déployé** (7cf1eaa) | 2026-12-23 | Test à 3 processus : chaque verrou n'est tenu qu'une fois, chaque transition de statut n'est enregistrée qu'une fois, et un autre processus reprend le verrou sans doublon. 76 `datetime.utcnow` remplacés dans 33 fichiers |
+| 8 | **déclencheur atteint, non démarré** | 2026-12-23 | `/analytics/cockpit` hors cache ≈ 1,5 s (de 1,3 à 1,7 s sur 6 mesures) ; table `event` : 136 190 lignes (43 Mo), loin des 5 millions. Profil : Postgres répond en 28 à 83 ms par bloc ; le reste du temps sert à charger ≈ 10 000 objets `Event` par bloc en Python. La pré-agrégation n'est donc pas la bonne réponse : il vaut mieux lire seulement les colonnes utiles et agréger en SQL (`summary`, `occupancy`, `queue_performance`). En attente de décision |
+
+Charge du serveur, inchangée par ces lots : Core ≈ 200 % et relais ffmpeg ≈ 175 % (réencodage
+x264 des 11 flux), soit ≈ 3,8 vCPU sur 6.

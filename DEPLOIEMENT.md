@@ -40,8 +40,9 @@ sortant               : backend / core → passerelle HikCentral ; backend → S
 | Fichier | Rôle |
 |---|---|
 | `docker-compose.server.yml` | Surcharge serveur : frontend, core et backend publiés sur `127.0.0.1` seulement ; backend sans rechargement à chaud ; MediaMTX épinglé (1.19.2) et configuré par `mediamtx.server.yml` ; service `caddy`. |
-| `mediamtx.server.yml` | MediaMTX durci : API limitée à la boucle locale et aux réseaux Docker, publication réservée aux relais locaux, lecture réservée à Caddy et au Core, aucun chemin hors de ceux créés par le Core (pas de `all_others`), RTSP en TCP seul, WHEP sur `127.0.0.1:8889`, MoQ coupé, journal sur stdout. |
-| `Caddyfile.server` | Entrée HTTPS, routes `/core` et `/webrtc` derrière un contrôle d'accès (`forward_auth` → backend `/auth/gateway`, liste blanche par rôle dans `app/services/gateway_policy.py`), proxys de confiance = plages Cloudflare. |
+| `mediamtx.server.yml` | MediaMTX durci : API limitée à la boucle locale et aux réseaux Docker, publication réservée aux relais locaux **avec l'identifiant `relais`** (mot de passe `MEDIAMTX_PUBLISH_PASS` du `.env`), lecture réservée à Caddy et au Core, aucun chemin hors de ceux créés par le Core (pas de `all_others`), RTSP en TCP seul, WHEP sur `127.0.0.1:8889`, MoQ coupé, journal sur stdout. |
+| `Caddyfile.server` | En-tête HTTPS du serveur : domaine, certificat, proxys de confiance = plages Cloudflare. Importe `Caddyfile.commun`. |
+| `Caddyfile.commun` | Routes communes au serveur et au LAN : `/core` et `/webrtc` derrière le contrôle d'accès (`forward_auth` → backend `/auth/gateway`, liste blanche par rôle dans `app/services/gateway_policy.py`), interface sur `/`. |
 | `deploy/server.env.example` | Modèle du `.env` serveur, sans aucun secret. |
 | `deploy/backup-db.sh` | Sauvegarde quotidienne de la base (cron). |
 
@@ -98,14 +99,12 @@ Puis le pare-feu (§ 5) — **SSH autorisé avant d'activer ufw**.
 ### 3.2 Code (depuis la machine de déploiement)
 
 On déploie un **commit**, pas un dossier de travail : `git archive` n'embarque
-que le contenu versionné. Un fichier manque volontairement à git et doit être
-ajouté à la main : le modèle `yolov11n-face.pt` du backend (exigé par son
-Dockerfile). Les modèles YOLO du Core sont téléchargés au build.
+que le contenu versionné. Rien n'est à ajouter à la main : le backend n'a plus de
+modèle, et les modèles YOLO du Core sont téléchargés au build.
 
 ```bash
 COMMIT=$(git rev-parse --short HEAD)
 git archive --format=tar HEAD -o /tmp/osirion-$COMMIT.tar
-tar -rf /tmp/osirion-$COMMIT.tar Osirion-backend-main/Osirion-backend-main/yolov11n-face.pt
 gzip -f /tmp/osirion-$COMMIT.tar
 scp /tmp/osirion-$COMMIT.tar.gz osirion-vps-app:/opt/osirion/
 ssh osirion-vps-app "cd /opt/osirion && tar -xzf osirion-$COMMIT.tar.gz && rm osirion-$COMMIT.tar.gz \
@@ -123,7 +122,7 @@ précédent a emporté son `.env`, donc sa `FERNET_KEY`. Voir [§ Secrets](#secr
 
 ```bash
 cd /opt/osirion && $C config --quiet          # la configuration fusionnée est valide
-$C pull db mediamtx && $C build               # ~10 min (torch CPU, build Next.js)
+$C pull db mediamtx && $C build               # ~10 min (torch CPU du Core, build Next.js)
 $C up -d db backend                           # le backend applique les migrations alembic
 docker exec osirion-backend sh -c "cd /app && alembic current"   # doit finir par (head)
 ```
@@ -194,8 +193,9 @@ Toujours partir d'un commit propre, puis mettre à jour `DEPLOYED_VERSION`.
 | **Frontend** | `rsync -a --delete` de `app/` et `public/` (+ fichiers de config modifiés), puis `$C build frontend && $C up -d --no-deps --force-recreate frontend`. Le frontend n'est PAS monté en volume : sans rebuild, rien ne change. `--no-deps` évite de reconstruire le backend. |
 | **Dépendances** (`requirements*.txt`, `package*.json`) | Rebuild de l'image concernée : `$C build <service> && $C up -d <service>`. |
 | **`.env`** | `$C up -d` (RECRÉE les conteneurs touchés). Un `docker restart` garde l'ancien environnement. |
-| **`Caddyfile.server`** | `docker exec osirion-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile`. |
-| **`mediamtx.server.yml`** | `docker restart osirion-mediamtx` : le Core recrée ses chemins caméra au cycle suivant (≈ 15 s). |
+| **`Caddyfile.server`**, **`Caddyfile.commun`** | Réécrire le fichier **en place** (`ssh … "cat > fichier" < fichier`, sinon le conteneur garde l'ancien contenu : montage d'un fichier seul), puis `docker exec osirion-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile`. |
+| **`mediamtx.server.yml`** | Réécrire en place, puis `docker restart osirion-mediamtx` : le Core recrée ses chemins caméra au cycle suivant (≈ 15 s). |
+| **`MEDIAMTX_PUBLISH_PASS`** (`.env`) | `$C up -d mediamtx core` : les deux doivent repartir ensemble (même mot de passe des deux côtés). |
 | **`docker-compose*.yml`** | `$C config --quiet`, puis `$C up -d` (global : après un changement réseau d'un service, compose peut recréer le réseau et arrêter les autres). |
 
 ---
@@ -264,6 +264,16 @@ curl -s -o /dev/null -w "%{http_code}\n" --cookie "access_token=$OSIRION_JETON_V
   -H "Origin: https://exemple.invalid" "$D/core/socket.io/?EIO=4&transport=polling"   # 400
 ```
 
+Publication vidéo : seuls les relais du Core publient, avec l'identifiant `relais`.
+Sur le serveur, une publication sans identifiant doit être refusée, même depuis
+127.0.0.1 (l'adresse que MediaMTX voit pour Caddy) :
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" -X POST -H "Content-Type: application/sdp" \
+  --data-binary x http://127.0.0.1:8889/cam1/whip        # 401 (MediaMTX en réseau hôte)
+docker logs --since 5m osirion-mediamtx 2>&1 | grep -c "is publishing"                # > 0
+```
+
 Puis dans un navigateur : connexion, **Mur de caméras** (vidéo + cadres de
 détection), **Santé caméras**. Sur le serveur : `$C ps`, et
 `docker exec osirion-core curl -s http://host.docker.internal:9997/v3/paths/list`
@@ -301,6 +311,23 @@ pour voir les flux prêts.
   poignée de main WebSocket, refusée en 403 ; Socket.IO retombe alors en polling.
 - **Ordre de déploiement du contrôle d'accès** : le backend (`/auth/gateway`)
   doit être à jour AVANT de recharger Caddy, sinon toute la vidéo est refusée.
+- **Mot de passe des relais MediaMTX** : il arrive par
+  `MTX_AUTHINTERNALUSERS_0_PASS`, donc l'utilisateur `relais` doit rester le
+  PREMIER de `authInternalUsers`. Lettres et chiffres seulement
+  (`openssl rand -hex 24`) : ffmpeg ne transmet pas un mot de passe encodé dans
+  l'URL, et la publication échoue sans message clair côté MediaMTX.
+- **Plusieurs workers backend** : les tâches périodiques (synchro HikCentral,
+  statut caméra, rétention, reprise des notifications, péremption des alertes)
+  prennent chacune un verrou Postgres (`app/services/task_lock.py`) : un seul
+  processus les exécute. Chaque processus garde jusqu'à 5 connexions dédiées.
+- **Page Live sur une ligne lente** : chaque flux pèse 0,4 à 0,9 Mb/s, soit
+  ≈ 7 Mb/s pour 11 caméras. Sous ce débit, une partie des tuiles reste sur
+  « Connexion vidéo… » et MediaMTX journalise `reader is too slow` et
+  `deadline exceeded`. Ce n'est pas une panne du serveur : vérifier d'abord le
+  débit du poste (constaté le 2026-12-23 depuis une ligne à ≈ 1,2 Mb/s).
+- **Statistiques lentes hors cache** : `/analytics/cockpit` ≈ 1,5 s alors que
+  Postgres répond en moins de 0,1 s. Le temps part dans le chargement des objets
+  `Event` en Python (≈ 10 000 par bloc), pas dans la base (§ 9).
 
 ---
 
@@ -322,12 +349,32 @@ pour voir les flux prêts.
 
 ## 9. Points ouverts
 
-- Désactiver l'authentification SSH par mot de passe (la clé fonctionne).
-- Changer le mot de passe du compte `admin@osirion.app` : c'est l'ancienne valeur
-  par défaut du code (dépôt privé, mais lisible par tous ceux qui y ont accès et
-  facile à deviner), alors que le site est ouvert sur Internet.
+- **Changer le mot de passe du compte `admin@osirion.app`** : vérifié le
+  2026-12-23, c'est TOUJOURS l'ancienne valeur par défaut du code (dépôt privé,
+  mais lisible par tous ceux qui y ont accès et facile à deviner), alors que le
+  site est ouvert sur Internet.
+- Dépendances Python avec vulnérabilités connues (pip-audit du 2026-12-23) :
+  backend, `starlette` 0.50 (correctif en 1.x, exige une montée de FastAPI) ;
+  Core, `python-socketio` 5.10, `python-engineio` 4.13.1, `werkzeug` 3.1.6,
+  `requests` 2.31, `python-dotenv` 1.2.1 (montée = reconstruction de l'image du
+  Core).
 - Rapatrier régulièrement les sauvegardes hors du serveur.
+- Statistiques du Cockpit (déclencheur du lot 8 atteint le 2026-12-23) : ne lire
+  que les colonnes utiles et agréger en SQL dans `summary`, `occupancy` et
+  `queue_performance`, plutôt que charger des objets `Event` complets.
 - Capacité CPU pour 15 caméras : piste = faire lire au Core le flux HEVC
   d'origine et ne transcoder que pour le navigateur, à la demande.
 - L'objet de l'e-mail de test des notifications mentionne encore « Qwiper
   Sentinel » (backend, `notifications_routes.py`).
+
+---
+
+## 10. Installation LAN (chez un client)
+
+Même pile, sans la surcharge serveur : `docker compose up -d` (avec
+`-f docker-compose.cpu.yml` sans GPU). Entrée unique : **http://<hôte>/**
+(Caddy, port 80, `Caddyfile.lan` + `Caddyfile.commun`), avec le même contrôle
+d'accès qu'en production. Les ports 3000, 5000, 8000 et 8889 n'écoutent que sur
+`127.0.0.1` ; sur la machine elle-même, `http://localhost:3000` reste disponible
+pour le développement. Le `.env` doit contenir `MEDIAMTX_PUBLISH_PASS`
+(compose refuse de démarrer sans). Contrôle : `deploy/verif_acces.sh http://<hôte>`.
