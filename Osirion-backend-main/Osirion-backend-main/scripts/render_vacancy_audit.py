@@ -5,7 +5,11 @@ import math
 import sys
 from pathlib import Path
 
-import cv2
+try:
+    import cv2
+except ImportError:  # opencv n'est plus dans l'image du backend (lot 5, 2026-12-23)
+    sys.exit("opencv manquant : pip install opencv-python-headless==4.12.0.88 "
+             "dans le conteneur, le temps de générer les planches.")
 import numpy as np
 from sqlmodel import Session, select
 

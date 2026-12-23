@@ -55,9 +55,9 @@ STEPS = [
         "type":    "build",
         "image":   "osirion-backend:cpu",
         "context": os.path.join(SCRIPT_DIR, "Osirion-backend-main", "Osirion-backend-main"),
-        "args":    {"GPU": "0"},
-        "note":    "~4 GB — torch CPU + onnxruntime CPU (le backend n'utilise pas le GPU)",
-        "est_min": 25,
+        "args":    {},
+        "note":    "API FastAPI sans inférence (ni torch ni GPU)",
+        "est_min": 5,
     },
     {
         "label":   "Osirion Core     [GPU]",
@@ -65,7 +65,7 @@ STEPS = [
         "image":   "osirion-core:gpu",
         "context": os.path.join(SCRIPT_DIR, "Osirion-core-master", "Osirion-core-master"),
         "args":    {"GPU": "1"},
-        "note":    "~6 GB — torch CUDA 12 (épinglé) + InsightFace + EasyOCR",
+        "note":    "~13 GB — torch CUDA 12 (épinglé) + YOLO personnes",
         "est_min": 35,
     },
     {

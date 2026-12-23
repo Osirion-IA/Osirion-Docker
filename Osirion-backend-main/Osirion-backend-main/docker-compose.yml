@@ -1,15 +1,14 @@
 # =============================================================================
-# Osirion-Backend — docker-compose
+# Osirion-Backend — docker-compose AUTONOME (développement du backend seul)
 # =============================================================================
+# Pour la pile complète (Core, vidéo, interface, Caddy), utiliser le
+# docker-compose.yml à la racine du dépôt.
+#
 # Usage :
-#   CPU : docker compose up [-d]
-#   GPU : docker compose --profile gpu up [-d]
-#
-# Pré-requis GPU : nvidia-container-toolkit installé sur l'hôte.
-#   https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html
-#
-# Avant le premier lancement :
 #   cp .env.example .env   # puis remplir les valeurs
+#   docker compose up [-d]
+#
+# Ports liés à 127.0.0.1 : joignables depuis la machine seulement.
 # =============================================================================
 
 networks:
@@ -18,7 +17,7 @@ networks:
 
 services:
   # -----------
-  # Base de données PostgreSQL + pgvector
+  # Base de données PostgreSQL + pgvector (extension exigée par les migrations)
   # -----------
   db:
     image: pgvector/pgvector:pg15
@@ -33,7 +32,7 @@ services:
     volumes:
       - db_data:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
       interval: 10s
@@ -41,15 +40,12 @@ services:
       retries: 5
 
   # -----------
-  # Service CPU (défaut)
-  # torch CPU + onnxruntime (~3 GB image)
+  # API FastAPI (aucune inférence : image légère, sans GPU)
   # -----------
   backend:
     build:
       context: .
       dockerfile: Dockerfile
-      args:
-        GPU: "0"
     image: osirion-backend:cpu
     container_name: osirion-backend
     restart: unless-stopped
@@ -59,64 +55,18 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     env_file:
       - .env
     volumes:
-      - uploads_data:/app/uploads
-      - cropped_data:/app/cropped
+      - snapshots_data:/app/snapshots
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:8000/health"]
       interval: 30s
       timeout: 10s
       start_period: 60s
       retries: 3
-
-  # -----------
-  # Service GPU (NVIDIA) — activer avec : docker compose --profile gpu up
-  # torch CUDA + onnxruntime-gpu (~7 GB image)
-  # Nécessite : nvidia-container-toolkit sur l'hôte + GPU compatible CUDA 12.x
-  # -----------
-  backend-gpu:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        GPU: "1"
-    image: osirion-backend:gpu
-    container_name: osirion-backend-gpu
-    restart: unless-stopped
-    profiles:
-      - gpu
-    networks:
-      - osirion-backend
-    depends_on:
-      db:
-        condition: service_healthy
-    ports:
-      - "8000:8000"
-    env_file:
-      - .env
-    volumes:
-      - uploads_data:/app/uploads
-      - cropped_data:/app/cropped
-    environment:
-      - CUDA_VISIBLE_DEVICES=0
-    healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:8000/health"]
-      interval: 30s
-      timeout: 10s
-      start_period: 60s
-      retries: 3
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
 
 volumes:
   db_data:
-  uploads_data:
-  cropped_data:
+  snapshots_data:
