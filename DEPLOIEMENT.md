@@ -349,10 +349,13 @@ pour voir les flux prêts.
 
 ## 9. Points ouverts
 
-- **Changer le mot de passe du compte `admin@osirion.app`** : vérifié le
-  2026-12-23, c'est TOUJOURS l'ancienne valeur par défaut du code (dépôt privé,
-  mais lisible par tous ceux qui y ont accès et facile à deviner), alors que le
-  site est ouvert sur Internet.
+- **URGENT — changer le mot de passe du compte `admin@osirion.app`** : vérifié le
+  2026-12-23, c'est TOUJOURS l'ancienne valeur par défaut du code. Or le dépôt
+  GitHub `Osirion-IA/Osirion-Docker` est **PUBLIC** (API GitHub, 2026-12-23) et
+  sa branche `main` contient cette adresse et ce mot de passe en clair
+  (`docker-compose.yml`, `scripts/entrypoint.py`), alors que le site est ouvert
+  sur Internet. Ne rien pousser de ce dépôt tant qu'il est public : le guide et
+  le plan de sécurité décrivent le serveur.
 - Dépendances Python avec vulnérabilités connues (pip-audit du 2026-12-23) :
   backend, `starlette` 0.50 (correctif en 1.x, exige une montée de FastAPI) ;
   Core, `python-socketio` 5.10, `python-engineio` 4.13.1, `werkzeug` 3.1.6,
