@@ -1,0 +1,59 @@
+# =============================================================================
+# Caddy — routes communes d'Osirion (serveur ET LAN)
+# =============================================================================
+# Importé par Caddyfile.server (HTTPS, osirion.qwipercloud.com) et par
+# Caddyfile.lan (HTTP, port 80 de la machine LAN). Les deux configurations ne
+# diffèrent que par leur en-tête (domaine, TLS, proxys de confiance) : le partage
+# des routes et du contrôle d'accès est écrit une seule fois, ici.
+#
+# Tout passe par cette seule origine. Le frontend le sait (app/lib/publicUrls.js,
+# « mode passerelle » : page servie sans port explicite) et vise ces préfixes, que
+# handle_path retire avant de transmettre.
+#
+# Contrôle d'accès : ni le Core ni MediaMTX n'authentifient le navigateur. Avant
+# de relayer, Caddy demande donc au backend si la requête est autorisée
+# (forward_auth → GET /auth/gateway/<service>). Le navigateur présente déjà son
+# cookie de session (même origine) ; le backend applique une liste blanche par
+# rôle (app/services/gateway_policy.py). Réponse 2xx → relais ; sinon la réponse
+# du backend (401/403) est renvoyée telle quelle au navigateur.
+# forward_auth est DANS handle_path : il voit le chemin exact qui partira vers le
+# service (préfixe retiré) ; aucune requête ne peut atteindre le service sans
+# être passée par lui.
+# Les en-têtes Connection/Upgrade sont retirés de la seule requête d'autorisation :
+# sinon, pour un WebSocket (Socket.IO), le backend reçoit lui-même une poignée de
+# main WebSocket et la refuse (403). La requête relayée au service les garde.
+#
+# Les services écoutent sur la boucle locale (127.0.0.1) : Caddy tourne en réseau
+# hôte, et ils ne sont joignables que par lui.
+
+# Core : API /api/* (santé caméras, présence, aperçu…) et Socket.IO (overlay
+# temps réel, /core/socket.io → /socket.io). Les WebSocket passent tels quels.
+handle_path /core/* {
+	forward_auth 127.0.0.1:8000 {
+		uri /auth/gateway/core
+		header_up -Connection
+		header_up -Upgrade
+	}
+	reverse_proxy 127.0.0.1:5000
+}
+
+# MediaMTX : signalisation vidéo WHEP (/webrtc/cam<id>/whep). Seule la
+# négociation passe ici ; les images, elles, vont directement de MediaMTX au
+# navigateur (ICE, UDP/TCP 8189).
+# La politique n'autorise que la LECTURE (WHEP) : MediaMTX voit Caddy comme
+# 127.0.0.1, l'adresse des relais ffmpeg. La publication exige en plus
+# l'identifiant des relais (mediamtx*.yml) : défense en profondeur.
+handle_path /webrtc/* {
+	forward_auth 127.0.0.1:8000 {
+		uri /auth/gateway/webrtc
+		header_up -Connection
+		header_up -Upgrade
+	}
+	reverse_proxy 127.0.0.1:8889
+}
+
+# Interface (Next.js).
+handle {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:3000
+}

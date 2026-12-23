@@ -1,8 +1,13 @@
 # =============================================================================
 # Osirion — docker-compose GLOBAL (GPU)
 # =============================================================================
-# Orchestre les 4 services : db → backend → core → frontend
-# Tous les services partagent le réseau "osirion".
+# Orchestre les services : db → backend → core → frontend, plus mediamtx (vidéo)
+# et caddy (entrée unique). Les services applicatifs partagent le réseau "osirion".
+#
+# Accès (mode LAN) : http://<hôte>/ — Caddy, port 80, contrôle d'accès sur /core et
+# /webrtc (Caddyfile.lan + Caddyfile.commun). Les ports 3000, 5000, 8000 et 8889
+# n'écoutent que sur 127.0.0.1 : http://localhost:3000 reste utilisable sur la
+# machine elle-même (développement), jamais depuis un autre poste.
 #
 # Pré-requis :
 #   - nvidia-container-toolkit installé sur l'hôte
@@ -22,9 +27,8 @@
 #             ./Osirion-backend-main/Osirion-backend-main/scripts → /app/scripts
 #             ./Osirion-backend-main/Osirion-backend-main/alembic → /app/alembic
 #   Core    : ./Osirion-core-master/Osirion-core-master/config  → /app/config
-#             (+ core/, services/, utils/, face_detection*.py)
-#   yolov11n-face.pt reste dans l'image (non écrasé). Le tracker OC-SORT vit
-#   dans core/ (donc bind-monté et hot-reloadable).
+#             (+ core/, services/, utils/, person_detection.py, main_refactored.py)
+#   Le tracker OC-SORT vit dans core/ (donc bind-monté et rechargeable).
 # =============================================================================
 
 # Rotation des journaux stdout/stderr Docker. Sans limite explicite, le pilote
@@ -65,10 +69,8 @@ services:
       start_period: 10s
 
   # ---------------------------------------------------------------------------
-  # Backend — FastAPI (build CPU : torch CPU + onnxruntime CPU)
-  # L'inférence faciale du backend utilise CPUExecutionProvider (cf. code) :
-  # il n'a PAS besoin du GPU. Build CPU → image ~4 Go au lieu de ~14 Go, et le
-  # GPU reste entièrement disponible pour le Core (temps réel).
+  # Backend — FastAPI. Aucune inférence : image légère, sans GPU ni torch ; le GPU
+  # reste entièrement disponible pour le Core (temps réel).
   # L'entrypoint attend la DB, applique les migrations, puis lance uvicorn.
   #
   # Bind mounts granulaires : seuls app/, scripts/ et alembic/ sont écrasés.
@@ -78,8 +80,6 @@ services:
     image: osirion-backend:cpu
     build:
       context: ./Osirion-backend-main/Osirion-backend-main
-      args:
-        GPU: "0"
     container_name: osirion-backend
     restart: unless-stopped
     logging: *osirion-logging
@@ -88,8 +88,10 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # Boucle locale seulement : le navigateur passe par les routes /api du frontend,
+    # et Caddy (réseau hôte) joint /auth/gateway ici.
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-Osirion-AI}
       SECRET_KEY: ${SECRET_KEY}
@@ -119,14 +121,7 @@ services:
       # Mot de passe du compte admin créé au PREMIER démarrage (base vide). Aucune
       # valeur par défaut : elle serait publique avec le dépôt.
       ADMIN_PASSWORD: ${AUTH_PASSWORD:-}
-      CUDA_VISIBLE_DEVICES: "0"
       UVICORN_RELOAD: "true"
-      # ── Qualité de l'enrôlement facial (garde-fous, tunables) ───────────────
-      # NE PAS mettre plus strict que la reconnaissance en production (Core=0.7).
-      # Netteté mesurée sur le CROP du visage (pas la frame entière) → un portrait
-      # à fond flou/bokeh n'est plus rejeté à tort. 0 = filtre netteté désactivé.
-      ENROLL_FACE_MIN_CONFIDENCE: ${ENROLL_FACE_MIN_CONFIDENCE:-0.6}
-      ENROLL_FACE_CROP_MIN_SHARPNESS: ${ENROLL_FACE_CROP_MIN_SHARPNESS:-25.0}
       # ── Notifications d'alerte (SMTP/webhook) — valeurs dans .env (non versionné)
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
@@ -162,8 +157,8 @@ services:
   # Core — Flask + GPU (surveillance multi-caméras, détection, tracking)
   # Se connecte au backend via le réseau interne Docker (http://backend:8000).
   #
-  # Bind mounts granulaires : seuls les packages Python modifiés sont écrasés.
-  # yolov11n-face.pt reste dans l'image (le tracker OC-SORT vit dans core/, bind-monté).
+  # Bind mounts granulaires : seuls les packages Python modifiés sont écrasés
+  # (le tracker OC-SORT vit dans core/, bind-monté).
   # Pas d'auto-reload (risque de coupure des flux RTSP) — faire :
   #   docker restart osirion-core   après modification du code.
   # ---------------------------------------------------------------------------
@@ -187,8 +182,9 @@ services:
         condition: service_healthy
       mediamtx:
         condition: service_started   # le Core lit le flux republié par MediaMTX
+    # Boucle locale seulement : le navigateur passe par Caddy (/core).
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
     environment:
       # URL interne Docker vers le backend — NE PAS utiliser localhost ici
       API_URL: http://backend:8000/
@@ -203,6 +199,10 @@ services:
       # API MediaMTX : le Core y déclare/supprime à chaud 1 chemin par caméra
       # (cf. services.mediamtx_path_service).
       MEDIAMTX_API_BASE: http://host.docker.internal:9997
+      # Identifiant de publication des relais ffmpeg (utilisateur « relais » de
+      # mediamtx*.yml) : la publication ne repose plus sur la seule adresse
+      # 127.0.0.1, que Caddy partage avec les relais. Même valeur que MediaMTX.
+      MEDIAMTX_PUBLISH_PASS: ${MEDIAMTX_PUBLISH_PASS:?Définir MEDIAMTX_PUBLISH_PASS dans .env (openssl rand -hex 24)}
       # ── Transcodage HikCentral (HEVC→H.264 pour le WebRTC navigateur) ─────────
       # Sources HikCentral en H.265 : le relais ffmpeg (DANS le conteneur mediamtx)
       # ré-encode en H.264. L'image mediamtx stock ne fournit PAS nvenc → défaut
@@ -313,7 +313,8 @@ services:
     # Core configure chaque chemin caméra en relais FFmpeg (runOnDemand) — voir
     # services.mediamtx_path_service — pour ingérer les caméras dont le H264
     # n'est pas en packetization-mode 1 (refusé par l'ingest RTSP natif).
-    image: bluenviron/mediamtx:latest-ffmpeg
+    # Version épinglée : le schéma de mediamtx.yml change d'une version à l'autre.
+    image: bluenviron/mediamtx:1.19.2-ffmpeg
     container_name: osirion-mediamtx
     restart: unless-stopped
     logging: *osirion-logging
@@ -323,9 +324,14 @@ services:
     # connection ») — le chemin retour est cassé et MediaMTX ne voit pas les vraies
     # adresses. En réseau hôte, il découvre les vraies IP (dont l'IP LAN) et l'ICE
     # marche nativement, sans mapping de ports ni webrtcAdditionalHosts.
-    # Ports directement sur l'hôte : 8554 (RTSP), 8889 (WHEP), 8189 (ICE udp+tcp),
-    # 9997 (API — désormais joignable sur le LAN ; à restreindre en production).
+    # Ports directement sur l'hôte : 8554 (RTSP), 8189 (ICE udp+tcp) et 9997 (API),
+    # filtrés par adresse dans mediamtx.yml ; 8889 (WHEP) sur 127.0.0.1 seulement,
+    # derrière Caddy.
     network_mode: host
+    environment:
+      # Mot de passe de l'utilisateur « relais » (le PREMIER de authInternalUsers
+      # dans mediamtx*.yml) : seuls les relais ffmpeg du Core publient.
+      MTX_AUTHINTERNALUSERS_0_PASS: ${MEDIAMTX_PUBLISH_PASS:?Définir MEDIAMTX_PUBLISH_PASS dans .env (openssl rand -hex 24)}
     volumes:
       - ./mediamtx.yml:/mediamtx.yml:ro
       # Logs debug persistants sur l'hôte (capture de repro hors-ligne)
@@ -334,8 +340,8 @@ services:
   # ---------------------------------------------------------------------------
   # Frontend — Next.js standalone (~200 MB)
   # Les appels API serveur passent par le réseau interne Docker.
-  # Vidéo : WebRTC (WHEP) navigateur → MediaMTX (port 8889 publié).
-  # Overlay : événement Socket.IO 'metadata' navigateur → Core (port 5000 publié).
+  # Vidéo : WebRTC (WHEP) navigateur → Caddy /webrtc → MediaMTX (127.0.0.1:8889).
+  # Overlay : événement Socket.IO 'metadata' navigateur → Caddy /core → Core.
   # ---------------------------------------------------------------------------
   frontend:
     image: osirion-frontend:latest
@@ -349,8 +355,9 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    # Boucle locale seulement : depuis le LAN, l'interface s'ouvre par Caddy (port 80).
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       NODE_ENV: production
       # Mode de sécurité (pilote le flag Secure des cookies d'auth) :
@@ -374,7 +381,29 @@ services:
       start_period: 30s
       retries: 3
 
+  # ---------------------------------------------------------------------------
+  # Caddy — entrée unique : interface, /core (Core) et /webrtc (MediaMTX), avec
+  # contrôle d'accès (forward_auth → backend /auth/gateway). Routes communes dans
+  # Caddyfile.commun ; en-tête LAN (HTTP, port 80) dans Caddyfile.lan. Le serveur
+  # public remplace Caddyfile.lan par Caddyfile.server (docker-compose.server.yml).
+  # Réseau hôte comme MediaMTX : Caddy joint les services sur 127.0.0.1.
+  # ---------------------------------------------------------------------------
+  caddy:
+    image: caddy:2.11.9-alpine
+    container_name: osirion-caddy
+    restart: unless-stopped
+    logging: *osirion-logging
+    network_mode: host
+    volumes:
+      - ./Caddyfile.lan:/etc/caddy/Caddyfile:ro
+      - ./Caddyfile.commun:/etc/caddy/Caddyfile.commun:ro
+      # Certificats et état de Caddy (utiles sur le serveur ; inoffensifs en LAN).
+      - caddy_data:/data
+      - caddy_config:/config
+
 volumes:
   db_data:
   snapshots_data:
   core_logs:
+  caddy_data:
+  caddy_config:

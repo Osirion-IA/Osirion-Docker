@@ -310,3 +310,52 @@ class DeviceVsGatewayTests(unittest.TestCase):
         with patch.object(resolver, "request_with_auth", return_value=self._reply(200)):
             self.assertEqual(resolver.resolve_stream_url(24), "rtsp://passerelle/flux")
         self.assertEqual(resolver.resolver_health()["hik_cameras_suspended"], 0)
+
+
+class RelayPublishCredentialTests(unittest.TestCase):
+    """Lot 4 sécurité — les relais publient avec l'identifiant « relais ».
+
+    MediaMTX voit Caddy et les relais à la même adresse (127.0.0.1) : la
+    publication exige donc un mot de passe, connu du seul Core et de MediaMTX.
+    """
+
+    URL = "rtsp://user:pass@10.0.0.5:554/flux"
+
+    def test_le_relais_publie_avec_l_identifiant(self):
+        with patch.object(mps, "_PUBLISH_PASS", "0a1b2c"):
+            cmd = mps._path_conf(self.URL, "tcp", "180s", transcode=True,
+                                 encoder="libx264")["runOnDemand"]
+        self.assertTrue(cmd.endswith(
+            "-f rtsp -rtsp_transport tcp rtsp://relais:0a1b2c@localhost:$RTSP_PORT/$MTX_PATH"))
+        # La source caméra garde ses propres identifiants, intacts.
+        self.assertIn(f"-i {self.URL} ", cmd)
+
+    def test_la_previsualisation_publie_aussi_avec_l_identifiant(self):
+        with patch.object(mps, "_PUBLISH_PASS", "0a1b2c"), \
+             patch.object(mps, "_add_path") as add:
+            mps.ensure_preview_path("http://mediamtx:9997", 7, self.URL)
+        conf = add.call_args[0][2]
+        self.assertIn("rtsp://relais:0a1b2c@localhost:$RTSP_PORT/$MTX_PATH",
+                      conf["runOnDemand"])
+
+    def test_sans_mot_de_passe_la_cible_reste_sans_identifiant(self):
+        with patch.object(mps, "_PUBLISH_PASS", ""):
+            self.assertEqual(mps._publish_target(),
+                             "rtsp://localhost:$RTSP_PORT/$MTX_PATH")
+
+    def test_changer_de_mot_de_passe_met_a_jour_les_chemins_existants(self):
+        """Les chemins déjà créés avec l'ancienne commande sont corrigés au cycle suivant."""
+        with patch.object(mps, "_PUBLISH_PASS", ""):
+            ancienne = mps._path_conf(self.URL, "tcp", "180s", transcode=True,
+                                      encoder="libx264", start_timeout="30s")
+        with patch.object(mps, "_PUBLISH_PASS", "0a1b2c"), \
+             patch.object(mps, "_list_managed_paths", return_value={"cam9": ancienne}), \
+             patch.object(mps, "_add_path") as add, \
+             patch.object(mps, "_patch_path") as patch_, \
+             patch.object(mps, "_delete_path"):
+            mps.sync_paths("http://mediamtx:9997", {9: cam(9, self.URL)},
+                           close_after="180s", transcode_encoder="libx264",
+                           hik_start_timeout="30s")
+        add.assert_not_called()
+        patch_.assert_called_once()
+        self.assertIn("relais:0a1b2c@", patch_.call_args[0][2]["runOnDemand"])

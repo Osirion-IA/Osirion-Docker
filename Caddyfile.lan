@@ -1,0 +1,22 @@
+# =============================================================================
+# Caddy — entrée HTTP du mode LAN (installation chez un client, poste de dev)
+# =============================================================================
+# Monté par docker-compose.yml (service caddy, network_mode: host). Le serveur
+# public, lui, utilise Caddyfile.server (surcharge docker-compose.server.yml).
+#
+# On ouvre l'interface par http://<hôte>/ : page servie sur le port par défaut,
+# donc le frontend passe tout seul en « mode passerelle » (app/lib/publicUrls.js)
+# et joint le Core et la vidéo par /core et /webrtc, derrière le contrôle d'accès.
+# Les ports 3000, 5000, 8000 et 8889 n'écoutent que sur 127.0.0.1 : depuis un
+# autre poste du réseau, ce port 80 est la seule entrée.
+# Sur la machine elle-même, http://localhost:3000 reste disponible pour le
+# développement (accès direct, sans passerelle, joignable seulement en local).
+{
+	# Pas de nom de domaine ni de certificat en LAN : HTTP simple sur le port 80.
+	# Les cookies de session y sont non-Secure (OSIRION_ENV=development).
+	auto_https off
+}
+
+:80 {
+	import Caddyfile.commun
+}

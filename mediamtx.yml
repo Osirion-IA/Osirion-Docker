@@ -14,7 +14,7 @@
 # FFmpeg (runOnDemand) qui pompe le flux caméra et le re-publie en `-c:v copy` :
 # indispensable pour les caméras dont le H264 n'est pas en packetization-mode 1
 # (ex. Hikvision), refusées par l'ingest RTSP natif de gortsplib. Image requise :
-# bluenviron/mediamtx:latest-ffmpeg. Aucun identifiant caméra n'est versionné.
+# bluenviron/mediamtx:<version>-ffmpeg. Aucun identifiant caméra n'est versionné.
 # MediaMTX échoue au démarrage sur toute clé inconnue : ce fichier reste
 # volontairement minimal et n'utilise que des clés stables.
 # =============================================================================
@@ -28,31 +28,38 @@ logDestinations: [stdout, file]
 logFile: /logs/mediamtx.log
 
 # ── API HTTP de contrôle (création dynamique des chemins par le Core) ─────────
-# Joignable UNIQUEMENT sur le réseau Docker interne (http://mediamtx:9997) : le
-# port 9997 n'est PAS publié vers l'hôte (cf. docker-compose). Le Core y déclare
-# un chemin par caméra à chaud.
+# L'API permet de créer un chemin avec une commande runOnDemand, donc d'exécuter
+# du code sur l'hôte : elle n'est autorisée que depuis la machine et le réseau
+# Docker (cf. authInternalUsers), jamais depuis un autre poste du LAN.
 api: yes
 apiAddress: :9997
 
 # ── Authentification interne ─────────────────────────────────────────────────
-# Par défaut, MediaMTX n'autorise l'action 'api' QUE depuis 127.0.0.1 : le Core,
-# dans un autre conteneur (IP 172.x), reçoit alors 401. On redéfinit les
-# utilisateurs internes pour autoriser 'api' depuis le réseau Docker. Le port
-# 9997 n'étant PAS publié vers l'hôte, l'API reste injoignable de l'extérieur.
-# IMPORTANT : redéfinir cette liste ÉCRASE les défauts → on RÉ-inclut
-# publish/read/playback, sinon le pull caméra et la lecture WHEP du frontend
-# tomberaient en échec d'authentification.
+# Redéfinir cette liste ÉCRASE les défauts de MediaMTX.
 authInternalUsers:
-  - user: any
-    pass:
-    ips: []
+  # Publication : seuls les relais ffmpeg (runOnDemand), lancés DANS ce conteneur,
+  # republient vers rtsp://relais:<mot de passe>@localhost:$RTSP_PORT/<chemin>.
+  # L'adresse ne suffit pas : Caddy aussi arrive de 127.0.0.1. Le mot de passe
+  # vient de l'environnement (MTX_AUTHINTERNALUSERS_0_PASS ← MEDIAMTX_PUBLISH_PASS
+  # du .env, cf. docker-compose.yml) : cet utilisateur DOIT rester le premier de
+  # la liste. La valeur ci-dessous n'est qu'un garde-fou, jamais utilisée.
+  - user: relais
+    pass: remplace-par-MEDIAMTX_PUBLISH_PASS
+    ips: ['127.0.0.1', '::1']
     permissions:
       - action: publish
-      - action: read
-      - action: playback
+  # Lecture : navigateurs (WHEP, uniquement à travers Caddy, qui contrôle la
+  # session et arrive de 127.0.0.1) et Core (RTSP depuis le réseau Docker).
+  # NE PAS définir webrtcTrustedProxies : MediaMTX doit voir l'adresse de Caddy.
   - user: any
     pass:
-    ips: []
+    ips: ['127.0.0.1', '::1', '172.16.0.0/12']
+    permissions:
+      - action: read
+  # API : le Core, depuis le réseau Docker.
+  - user: any
+    pass:
+    ips: ['127.0.0.1', '::1', '172.16.0.0/12']
     permissions:
       - action: api
 
@@ -61,14 +68,21 @@ metrics: no
 hls: no
 rtmp: no
 srt: no
+# MoQ est actif par défaut depuis 1.19 (port 8892, toutes interfaces) : inutile ici.
+moq: no
 
 # ── Serveur RTSP (ingest des caméras) ────────────────────────────────────────
 rtsp: yes
 rtspAddress: :8554
+# TCP seul : relais et Core passent en TCP ; pas de ports UDP 8000/8001 ouverts.
+rtspTransports: [tcp]
 
 # ── Serveur WebRTC (lecture WHEP / publication WHIP) ─────────────────────────
 webrtc: yes
-webrtcAddress: :8889
+# Signalisation WHEP sur la boucle locale : les navigateurs du LAN passent par
+# Caddy (http://<hôte>/webrtc). Seul le média (ICE 8189 ci-dessous) va directement
+# de MediaMTX au navigateur.
+webrtcAddress: 127.0.0.1:8889
 # Mux ICE sur un port unique (publié vers l'hôte) — tous les lecteurs le
 # partagent. 'webrtcAdditionalHosts' fait que MediaMTX annonce des candidats ICE
 # joignables par le navigateur via le port publié (sinon il n'annoncerait que
@@ -86,11 +100,8 @@ webrtcAdditionalHosts: [127.0.0.1, 192.168.1.148]
 
 # ── Chemins (1 par caméra) ──────────────────────────────────────────────────
 # Convention : path = "cam<id>"  →  le frontend lit  /cam<id>/whep
-# Les chemins caméra ne sont PLUS déclarés statiquement ici : le Core les crée à
-# chaud via l'API (un par caméra, source = rtsp_url backend, sourceOnDemand + TCP).
-# Voir services.mediamtx_path_service. Seul le catch-all reste, pour les flux
-# poussés à la volée (mire de test, push WHIP/RTSP) non gérés par le Core.
-paths:
-  # Catch-all : autorise les autres chemins (flux publiés à la volée, mire de
-  # test, push WHIP/RTSP) sans devoir les déclarer un à un.
-  all_others:
+# Les chemins caméra ne sont PAS déclarés ici : le Core les crée à chaud via l'API
+# (un par caméra, relais ffmpeg à la demande). Voir services.mediamtx_path_service.
+# Pas de catch-all (all_others) : un chemin que le Core n'a pas créé n'existe pas,
+# ni en lecture ni en publication.
+paths: {}

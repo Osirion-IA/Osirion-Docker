@@ -11,6 +11,7 @@ ni redémarrage du conteneur.
 L'API MediaMTX n'est PAS publiée vers l'hôte : seul le Core l'atteint, via le
 réseau Docker interne (http://mediamtx:9997).
 """
+import os
 import re
 import requests
 from typing import Any, Dict, Optional, Set
@@ -25,6 +26,23 @@ logger = get_logger(__name__)
 _MANAGED_RE = re.compile(r'^cam\d+$')
 _DURATION_PART_RE = re.compile(r"([0-9]+(?:\.[0-9]+)?)(ms|us|ns|h|m|s)")
 _DURATION_KEYS = {"runOnDemandCloseAfter", "runOnDemandStartTimeout"}
+
+# Identifiant de publication des relais : utilisateur « relais » de mediamtx*.yml,
+# dont MediaMTX reçoit le mot de passe par MTX_AUTHINTERNALUSERS_0_PASS (même
+# valeur, MEDIAMTX_PUBLISH_PASS du .env). Sans lui, la publication ne reposerait
+# que sur l'adresse 127.0.0.1, que Caddy partage avec les relais.
+# Vide → publication sans identifiant (ancien comportement, tests).
+# Lettres, chiffres et « . _ ~ - » seulement (openssl rand -hex 24) : ffmpeg ne
+# décode pas un mot de passe encodé dans l'URL, la publication échouerait.
+_PUBLISH_USER = os.getenv("MEDIAMTX_PUBLISH_USER", "relais")
+_PUBLISH_PASS = os.getenv("MEDIAMTX_PUBLISH_PASS", "")
+_SAFE_CREDENTIAL_RE = re.compile(r"[A-Za-z0-9._~-]+")
+if _PUBLISH_PASS and not _SAFE_CREDENTIAL_RE.fullmatch(_PUBLISH_PASS):
+    logger.error(
+        "MEDIAMTX_PUBLISH_PASS contient des caractères que ffmpeg ne transmet pas : "
+        "les relais ne pourront pas publier. N'utiliser que lettres, chiffres et "
+        "« . _ ~ - » (openssl rand -hex 24), dans .env, pour le Core ET MediaMTX."
+    )
 
 
 def _mask(url: str) -> str:
@@ -68,6 +86,13 @@ def _same_path_conf(current: Dict[str, Any], desired: Dict[str, Any]) -> bool:
     return True
 
 
+def _publish_target() -> str:
+    """URL de republication du relais dans MediaMTX (`$RTSP_PORT` et `$MTX_PATH`
+    sont remplacés par MediaMTX au lancement), avec l'identifiant des relais."""
+    auth = f"{_PUBLISH_USER}:{_PUBLISH_PASS}@" if _PUBLISH_PASS else ""
+    return f"rtsp://{auth}localhost:$RTSP_PORT/$MTX_PATH"
+
+
 def _ffmpeg_cmd(rtsp_url: str, transport: str, transcode: bool = False,
                 encoder: str = "", encoder_flags: str = "") -> str:
     """Commande FFmpeg de RELAIS caméra → MediaMTX.
@@ -81,7 +106,8 @@ def _ffmpeg_cmd(rtsp_url: str, transport: str, transcode: bool = False,
     une packetisation standard (mode 1) que MediaMTX accepte. L'audio est
     volontairement écarté (-an) : le pipeline est vidéo + métadonnées. `$MTX_PATH`
     et `$RTSP_PORT` sont injectés par MediaMTX à l'exécution → le flux est republié
-    sur son propre chemin (cam<id>).
+    sur son propre chemin (cam<id>), avec l'identifiant des relais
+    (`_publish_target`).
 
     DEUX MODES DE COPIE VIDÉO :
       • transcode=False (défaut, caméras RTSP directes) → `-c:v copy` : AUCUN
@@ -104,7 +130,7 @@ def _ffmpeg_cmd(rtsp_url: str, transport: str, transcode: bool = False,
         f"ffmpeg -nostdin -loglevel warning "
         f"-rtsp_transport {transport} -i {rtsp_url} "
         f"-an {video} "
-        f"-f rtsp -rtsp_transport tcp rtsp://localhost:$RTSP_PORT/$MTX_PATH"
+        f"-f rtsp -rtsp_transport tcp {_publish_target()}"
     )
 
 

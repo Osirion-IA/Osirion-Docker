@@ -18,9 +18,13 @@ logDestinations: [stdout]
 # du code sur l'hôte : elle ne doit JAMAIS être ouverte à Internet.
 authInternalUsers:
   # Publication : seuls les relais ffmpeg (runOnDemand), lancés DANS ce conteneur,
-  # republient vers rtsp://localhost:$RTSP_PORT/<chemin>.
-  - user: any
-    pass:
+  # republient vers rtsp://relais:<mot de passe>@localhost:$RTSP_PORT/<chemin>.
+  # L'adresse ne suffit pas : Caddy aussi arrive de 127.0.0.1. Le mot de passe
+  # vient de l'environnement (MTX_AUTHINTERNALUSERS_0_PASS ← MEDIAMTX_PUBLISH_PASS
+  # du .env, cf. docker-compose.yml) : cet utilisateur DOIT rester le premier de
+  # la liste. La valeur ci-dessous n'est qu'un garde-fou, jamais utilisée.
+  - user: relais
+    pass: remplace-par-MEDIAMTX_PUBLISH_PASS
     ips: ['127.0.0.1', '::1']
     permissions:
       - action: publish

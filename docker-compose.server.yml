@@ -33,34 +33,26 @@ services:
       - "127.0.0.1:5000:5000"
 
   mediamtx:
-    # Version épinglée (celle validée en local) : `latest-ffmpeg` changerait de
-    # version à chaque `pull`, et le schéma de mediamtx.yml évolue entre versions.
-    image: bluenviron/mediamtx:1.19.2-ffmpeg
     # Configuration durcie pour un hôte public (cf. mediamtx.server.yml) ; journal
     # sur stdout seulement → rotation par Docker, plus de fichier qui grossit.
     volumes: !override
       - ./mediamtx.server.yml:/mediamtx.yml:ro
 
   # Entrée HTTPS : osirion.qwipercloud.com (Cloudflare → Caddy → services locaux).
-  # Réseau hôte comme MediaMTX : Caddy joint les services sur 127.0.0.1, et ses
-  # ports (80, 443) restent soumis à ufw, contrairement aux ports publiés par Docker.
+  # Le service caddy vient de docker-compose.yml (réseau hôte : ses ports 80 et 443
+  # restent soumis à ufw, contrairement aux ports publiés par Docker) ; on n'y
+  # change que l'en-tête de configuration (domaine, TLS, proxys Cloudflare) et la
+  # rotation des journaux.
   caddy:
-    image: caddy:2.11.9-alpine
-    container_name: osirion-caddy
-    restart: unless-stopped
-    network_mode: host
     logging:
       driver: json-file
       options:
         max-size: "20m"
         max-file: "5"
-    volumes:
+    volumes: !override
       - ./Caddyfile.server:/etc/caddy/Caddyfile:ro
+      - ./Caddyfile.commun:/etc/caddy/Caddyfile.commun:ro
       # Certificats et comptes ACME : à conserver (sinon réémission à chaque
       # recréation, et risque de buter sur les limites de Let's Encrypt).
       - caddy_data:/data
       - caddy_config:/config
-
-volumes:
-  caddy_data:
-  caddy_config:
