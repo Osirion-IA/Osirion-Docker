@@ -24,8 +24,10 @@
  *    signalerait plus rien. La mise en évidence s'éteint au bout de FRESH_MS.
  */
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { Check, X, Eye, Inbox, Undo2 } from "lucide-react";
+import { Check, X, Eye, Inbox, Undo2, LogOut } from "lucide-react";
 import { fetchWithRefresh } from "../../../lib/fetchWithRefresh";
+import { logout } from "../../../lib/logout";
+import { useAuth } from "../AuthContext";
 import { subscribeAlertFeed, refreshAlertFeed, lastAlertFeed } from "../../../lib/alertFeed";
 import { relative, timeOnly, parseUtc } from "../../../lib/format";
 import { kindLabel, sevColor, snap, placeLabel, VERDICT_LABEL, VERDICT_COLOR } from "./alertMeta";
@@ -208,21 +210,24 @@ export default function WatchWall() {
           </p>
         </div>
 
-        {/* Deux vues, pas un filtre : « À trier » est le travail, « Traitées »
-            sert à revoir ce qu'on vient de faire. Les mélanger reviendrait à
-            rallonger la file de travail avec ce qui en est justement sorti. */}
-        <div className="inline-flex items-center gap-1 rounded-os border border-os-border bg-os-card p-1">
-          {[
-            { id: "trier", label: "À trier", n: ordonnees.length },
-            { id: "traitees", label: "Traitées", n: vue === "traitees" ? traitees.length : null },
-          ].map((v) => (
-            <button key={v.id} onClick={() => setVue(v.id)}
-              className={`rounded-os px-3.5 py-2 text-[13px] font-semibold inline-flex items-center gap-1.5 ${
-                vue === v.id ? "bg-os-primary text-os-on-primary" : "text-os-t3 hover:text-os-t1"}`}>
-              {v.label}
-              {v.n !== null && <span className="os-num text-[11px] opacity-70">{v.n}</span>}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Deux vues, pas un filtre : « À trier » est le travail, « Traitées »
+              sert à revoir ce qu'on vient de faire. Les mélanger reviendrait à
+              rallonger la file de travail avec ce qui en est justement sorti. */}
+          <div className="inline-flex items-center gap-1 rounded-os border border-os-border bg-os-card p-1">
+            {[
+              { id: "trier", label: "À trier", n: ordonnees.length },
+              { id: "traitees", label: "Traitées", n: vue === "traitees" ? traitees.length : null },
+            ].map((v) => (
+              <button key={v.id} onClick={() => setVue(v.id)}
+                className={`rounded-os px-3.5 py-2 text-[13px] font-semibold inline-flex items-center gap-1.5 ${
+                  vue === v.id ? "bg-os-primary text-os-on-primary" : "text-os-t3 hover:text-os-t1"}`}>
+                {v.label}
+                {v.n !== null && <span className="os-num text-[11px] opacity-70">{v.n}</span>}
+              </button>
+            ))}
+          </div>
+          <Deconnexion />
         </div>
       </div>
 
@@ -444,6 +449,56 @@ function Loupe({ alert, onClose, lecture, onValider, onRejeter, busy }) {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+// Délai pendant lequel une demande de déconnexion attend d'être confirmée.
+const CONFIRM_LOGOUT_MS = 6000;
+
+/**
+ * Déconnexion du poste de veille — en DEUX TEMPS. Un écran mural déconnecté par
+ * un clic involontaire resterait sur l'écran de connexion, et la veille
+ * s'arrêterait sans que personne ne le remarque. Le premier clic ne fait que
+ * demander confirmation ; sans réponse, la demande retombe d'elle-même.
+ */
+function Deconnexion() {
+  const user = useAuth();
+  const [confirmer, setConfirmer] = useState(false);
+  const [enCours, setEnCours] = useState(false);
+
+  useEffect(() => {
+    if (!confirmer || enCours) return;
+    const t = setTimeout(() => setConfirmer(false), CONFIRM_LOGOUT_MS);
+    return () => clearTimeout(t);
+  }, [confirmer, enCours]);
+
+  const compte = user?.fullName || user?.email || "ce poste";
+
+  if (!confirmer) {
+    return (
+      <button onClick={() => setConfirmer(true)} title={`Connecté : ${compte}`}
+        className="rounded-os border border-os-border bg-os-card px-3.5 py-3 text-[13px] font-semibold text-os-t3 hover:text-os-t1 inline-flex items-center gap-2">
+        <LogOut className="h-4 w-4" strokeWidth={1.9} />
+        Se déconnecter
+      </button>
+    );
+  }
+
+  return (
+    <div role="group" aria-label="Confirmer la déconnexion"
+      className="inline-flex items-center gap-1 rounded-os border border-os-red/50 bg-os-card p-1">
+      <button
+        onClick={async () => { setEnCours(true); await logout(); }}
+        disabled={enCours}
+        className="rounded-os bg-os-red px-3.5 py-2 text-[13px] font-semibold text-white inline-flex items-center gap-2 disabled:opacity-60">
+        <LogOut className="h-4 w-4" strokeWidth={1.9} />
+        {enCours ? "Déconnexion…" : "Confirmer la déconnexion"}
+      </button>
+      <button onClick={() => setConfirmer(false)} disabled={enCours}
+        className="rounded-os px-3 py-2 text-[13px] font-semibold text-os-t3 hover:text-os-t1">
+        Annuler
+      </button>
     </div>
   );
 }

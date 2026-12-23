@@ -7,6 +7,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { LogOut, User, Settings } from "lucide-react";
+import { logout } from "../../../lib/logout";
 
 // Longueur maximale affichée sur la pastille : au-delà, coupe avec une ellipse.
 const MAX_LABEL = 8;
@@ -23,11 +24,6 @@ export default function OsUserMenu({ user }) {
   const [open, setOpen] = useState(false);
 
   const label = shortName(user);
-
-  const logout = async () => {
-    try { await fetch("/api/auth/logout", { method: "POST" }); } catch { /* déconnexion best-effort */ }
-    window.location.href = "/";
-  };
 
   return (
     <div className="relative shrink-0 border-t border-os-sidebar-border px-3 py-2.5">
