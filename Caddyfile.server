@@ -1,0 +1,52 @@
+# =============================================================================
+# Caddy — entrée HTTPS du serveur (osirion.qwipercloud.com)
+# =============================================================================
+# Chaîne : navigateur → Cloudflare (proxy, TLS public) → Caddy :443 (TLS origine,
+# certificat Let's Encrypt) → services Osirion sur la boucle locale.
+# Monté par docker-compose.server.yml (service caddy, network_mode: host).
+{
+	servers {
+		# HTTP/1.1 + HTTP/2 seulement : Cloudflare joint l'origine en TCP, le
+		# HTTP/3 (UDP 443) ne servirait à rien et n'est pas ouvert au pare-feu.
+		protocols h1 h2
+		# Derrière Cloudflare, l'adresse vue est celle de Cloudflare : on fait
+		# confiance à ses plages (https://www.cloudflare.com/ips, 2026-12-10) pour
+		# retrouver la vraie IP du visiteur dans les journaux.
+		trusted_proxies static 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+		client_ip_headers CF-Connecting-IP X-Forwarded-For
+	}
+}
+
+osirion.qwipercloud.com {
+	tls {
+		issuer acme {
+			# Cloudflare termine le TLS : le défi TLS-ALPN ne peut pas aboutir.
+			# Le défi HTTP-01 passe (Cloudflare relaie /.well-known/acme-challenge/
+			# en HTTP vers l'origine, sans redirection — vérifié le 2026-12-10).
+			disable_tlsalpn_challenge
+		}
+	}
+
+	# Tout passe par cette seule origine (443) : Cloudflare ne relaie ni le 5000 ni
+	# le 8889. Le frontend le sait (app/lib/publicUrls.js, « mode passerelle ») et
+	# vise ces préfixes, que handle_path retire avant de transmettre.
+
+	# Core : API /api/* (santé caméras, présence, aperçu…) et Socket.IO (overlay
+	# temps réel, /core/socket.io → /socket.io). Les WebSocket passent tels quels.
+	handle_path /core/* {
+		reverse_proxy 127.0.0.1:5000
+	}
+
+	# MediaMTX : signalisation vidéo WHEP (/webrtc/cam<id>/whep). Seule la
+	# négociation passe ici ; les images, elles, vont directement du serveur au
+	# navigateur (ICE, UDP/TCP 8189 sur l'IP publique), sans transiter par Cloudflare.
+	handle_path /webrtc/* {
+		reverse_proxy 127.0.0.1:8889
+	}
+
+	# Interface (Next.js).
+	handle {
+		encode zstd gzip
+		reverse_proxy 127.0.0.1:3000
+	}
+}

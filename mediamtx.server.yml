@@ -1,0 +1,81 @@
+# =============================================================================
+# MediaMTX — configuration SERVEUR (hôte exposé sur Internet)
+# =============================================================================
+# Monté par docker-compose.server.yml à la place de mediamtx.yml (config LAN/dev).
+# MediaMTX tourne en network_mode: host : un port sans adresse ci-dessous écoute
+# sur l'IP publique. Le pare-feu (ufw) n'y laisse passer que 8189/tcp+udp (ICE) ;
+# les restrictions par IP ci-dessous sont une seconde barrière, pas la seule.
+
+logLevel: info
+# stdout uniquement : Docker fait la rotation (50 Mo × 10). Le fichier
+# /logs/mediamtx.log de la config de dev n'a pas de rotation.
+logDestinations: [stdout]
+
+# -----------------------------------------------------------------------------
+# Autorisations
+# -----------------------------------------------------------------------------
+# L'API permet de créer un chemin avec une commande runOnDemand, donc d'exécuter
+# du code sur l'hôte : elle ne doit JAMAIS être ouverte à Internet.
+authInternalUsers:
+  # Publication : seuls les relais ffmpeg (runOnDemand), lancés DANS ce conteneur,
+  # republient vers rtsp://localhost:$RTSP_PORT/<chemin>.
+  - user: any
+    pass:
+    ips: ['127.0.0.1', '::1']
+    permissions:
+      - action: publish
+  # Lecture : navigateurs (WebRTC, depuis Internet) et Core (RTSP depuis le
+  # réseau Docker). Le RTSP 8554 reste fermé à l'extérieur par le pare-feu.
+  - user: any
+    pass:
+    ips: []
+    permissions:
+      - action: read
+  # API (création / mise à jour / suppression à chaud des chemins caméra) :
+  # le Core uniquement, qui l'appelle depuis le réseau Docker.
+  - user: any
+    pass:
+    ips: ['127.0.0.1', '::1', '172.16.0.0/12']
+    permissions:
+      - action: api
+
+api: yes
+apiAddress: :9997
+metrics: no
+pprof: no
+playback: no
+
+# -----------------------------------------------------------------------------
+# Protocoles
+# -----------------------------------------------------------------------------
+hls: no
+rtmp: no
+srt: no
+# MoQ (Media over QUIC) est ACTIVÉ par défaut depuis la 1.19 et écoute sur
+# :8892 tcp+udp : inutilisé par Osirion, donc fermé.
+moq: no
+
+# RTSP : ingestion interne (relais → MediaMTX, MediaMTX → Core). TCP seulement :
+# Core et relais lisent/publient en TCP, et cela évite d'ouvrir les ports UDP
+# RTP/RTCP (8000/8001) sur l'IP publique.
+rtsp: yes
+rtspAddress: :8554
+rtspTransports: [tcp]
+
+# WebRTC (WHEP) : vidéo vers les navigateurs. La signalisation (HTTP 8889) n'est
+# jointe que par Caddy (https://osirion.qwipercloud.com/webrtc/…), d'où l'écoute
+# sur la boucle locale. Le média (ICE 8189) reste sur l'IP publique : il va
+# directement au navigateur. L'IP publique est portée par eth0 ; limiter la
+# découverte à cette interface évite d'annoncer les IP des ponts Docker (172.x).
+webrtc: yes
+webrtcAddress: 127.0.0.1:8889
+webrtcLocalUDPAddress: :8189
+webrtcLocalTCPAddress: :8189
+webrtcIPsFromInterfaces: yes
+webrtcIPsFromInterfacesList: [eth0]
+webrtcAdditionalHosts: []
+
+# Les chemins caméra (cam<id>, preview<id>) sont créés à chaud par le Core via
+# l'API ; aucune déclaration statique ici.
+paths:
+  all_others:
