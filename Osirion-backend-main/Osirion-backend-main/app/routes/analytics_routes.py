@@ -92,19 +92,21 @@ def _json_number(value):
     """Nombre JSON relu depuis `_meta_text` : int si entier, sinon float ; None si
     absent ou non numérique. Même valeur que le décodage du JSON entier.
     PostgreSQL renvoie le texte du nombre ; SQLite (tests) renvoie déjà un nombre."""
+    if type(value) is str:  # cas courant (PostgreSQL), testé en premier : appelé ≈ 50 000 fois
+        try:
+            return int(value)
+        except ValueError:
+            pass
+        try:
+            number = float(value)
+        except ValueError:
+            return None
+        return number if math.isfinite(number) else None
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
         return value if math.isfinite(value) else None
-    try:
-        return int(value)
-    except ValueError:
-        pass
-    try:
-        number = float(value)
-    except ValueError:
-        return None
-    return number if math.isfinite(number) else None
+    return None
 
 
 def _json_count(value):

@@ -114,11 +114,16 @@ def stats(
     since = now - timedelta(days=days)
     meta, target = _targets(session, group_id, camera_id)
 
-    # Transitions dans la fenêtre.
-    stmt = select(CameraStatusEvent).where(CameraStatusEvent.timestamp >= since)
+    # Transitions dans la fenêtre : seulement les 4 colonnes lues plus bas (des
+    # lignes légères aux mêmes noms d'attributs), pas des objets ORM complets —
+    # ≈ 1 300 objets par appel du Cockpit (lot 8, 2026-12-23).
+    stmt = select(CameraStatusEvent.camera_id, CameraStatusEvent.timestamp,
+                  CameraStatusEvent.status, CameraStatusEvent.prev_status
+                  ).where(CameraStatusEvent.timestamp >= since)
     if target is not None:
         stmt = stmt.where(CameraStatusEvent.camera_id.in_(target))
-    ev_in = session.exec(stmt.order_by(CameraStatusEvent.camera_id, CameraStatusEvent.timestamp)).all()
+    ev_in = session.exec(stmt.order_by(CameraStatusEvent.camera_id, CameraStatusEvent.timestamp,
+                                       CameraStatusEvent.id)).all()
 
     # État à `since` = dernière transition ANTÉRIEURE, par caméra (DISTINCT ON).
     prior_rows = session.exec(text(
