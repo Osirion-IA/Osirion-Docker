@@ -12,7 +12,7 @@ import { Maximize2 } from "lucide-react";
 import OsShell from "../_osirion/OsShell";
 import { Segmented } from "../_osirion/ui";
 import CameraStream from "./CameraStream";
-import { SOCKET_URL } from "../../../lib/publicUrls";
+import { SOCKET_URL, SOCKET_OPTIONS } from "../../../lib/publicUrls";
 
 const GRID = {
   2: "grid-cols-1 sm:grid-cols-2",
@@ -26,7 +26,7 @@ export default function LiveWallPage() {
   const [size, setSize] = useState(3);
 
   useEffect(() => {
-    const socket = io(SOCKET_URL, { withCredentials: true });
+    const socket = io(SOCKET_URL, SOCKET_OPTIONS);
     socket.on("cameras_list", (data) => { if (data?.cameras) setCams(data.cameras); });
     return () => socket.disconnect();
   }, []);

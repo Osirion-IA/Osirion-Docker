@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import io from 'socket.io-client';
 // SOCKET_URL (Core) et MEDIAMTX_URL (vidéo WHEP) dérivés de l'hôte d'accès
 // (cf. lib/publicUrls) → la vidéo + l'overlay marchent depuis tout poste du LAN.
-import { SOCKET_URL, MEDIAMTX_URL } from "../../../lib/publicUrls";
+import { SOCKET_URL, SOCKET_OPTIONS, MEDIAMTX_URL } from "../../../lib/publicUrls";
 
 // Couleur d'overlay (CSS) — détection de personne anonyme (couleur neutre).
 // eslint-disable-next-line no-unused-vars
@@ -125,7 +125,7 @@ export default function CameraStream({ cameraId, streamPath, onLatencyUpdate, sh
 
     // ── Overlay : bounding boxes via Socket.IO 'metadata' ────────────────────
     useEffect(() => {
-        const socket = io(SOCKET_URL, { withCredentials: true });
+        const socket = io(SOCKET_URL, SOCKET_OPTIONS);
         socketRef.current = socket;
 
         let lastMetaTime = Date.now();
