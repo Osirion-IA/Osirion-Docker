@@ -1,7 +1,8 @@
 """Non-régression du lot 8 : les blocs du Cockpit (summary, occupancy,
-queue_performance) lisent des champs extraits par la base au lieu d'objets
-`Event` complets. Les chiffres doivent rester exactement ceux d'avant : les
-valeurs attendues ci-dessous sont calculées à la main sur un jeu fixe."""
+queue_performance) et l'affluence des files (queue_affluence) lisent des champs
+extraits par la base au lieu d'objets `Event` complets. Les chiffres doivent
+rester exactement ceux d'avant : les valeurs attendues ci-dessous sont
+calculées à la main sur un jeu fixe."""
 import unittest
 from datetime import datetime, timedelta
 from unittest import mock
@@ -124,6 +125,42 @@ class CockpitAnalyticsTests(unittest.TestCase):
         ])
         self.assertEqual([(g["site"], g["wait_avg_s"], g["samples"]) for g in r["agencies"]],
                          [("Agence Nord", 183.3, 3), ("Sans site", 60.5, 1)])
+
+    def test_longueur_de_file_a_horodatage_egal(self):
+        # Deux comptages au même instant : le dernier enregistré fait foi.
+        t = NOW - timedelta(minutes=10)
+        with Session(self.engine) as s:
+            s.add(_ev(2, EVENT_ZONE_OCCUPANCY_CHANGED, t, zone_id=2, zone_name="File B", count=7))
+            s.commit()
+            s.add(_ev(2, EVENT_ZONE_OCCUPANCY_CHANGED, t, zone_id=2, zone_name="File B", count=3))
+            s.commit()
+        r = self._appel(a.queue_performance, days=1, group_id=None, camera_id=None,
+                        wait_threshold_s=300)
+        self.assertEqual({q["zone_id"]: q["length"] for q in r["queues"]}, {1: 4, 2: 3})
+
+    def test_affluence_des_files_ponderee_par_la_duree(self):
+        r = self._appel(a.queue_affluence, days=1, group_id=None, camera_id=None,
+                        zone_id=None, top=8)
+        # File A : 2 personnes de 12 h à 14 h, puis 4 jusqu'à 15 h ; File B : 5 de
+        # 14 h 30 à 15 h. Heure 14 : (4 × 60 + 5 × 30) / (60 + 30) min = 4,33.
+        attendu = [0.0] * 24
+        attendu[12], attendu[13], attendu[14] = 2.0, 2.0, 4.33
+        self.assertEqual([h["avg_occupancy"] for h in r["hourly"]], attendu)
+        self.assertEqual(r["heatmap"][2], attendu)  # le 2026-12-23 est un mercredi
+        self.assertEqual(sum(map(sum, r["heatmap"])), sum(attendu))
+        self.assertEqual((r["queues"], r["peak_hour"], r["peak_avg_occupancy"],
+                          r["quietest_hour"], r["heatmap_max"]), (2, 14, 4.33, 6, 4.33))
+        self.assertEqual(r["busiest_periods"], [
+            {"date": "2026-12-23", "hour": 14, "avg_occupancy": 4.33},
+            {"date": "2026-12-23", "hour": 12, "avg_occupancy": 2.0},
+            {"date": "2026-12-23", "hour": 13, "avg_occupancy": 2.0},
+        ])
+
+    def test_affluence_limitee_a_une_agence(self):
+        r = self._appel(a.queue_affluence, days=1, group_id=self.nord_id, camera_id=None,
+                        zone_id=None, top=8)
+        self.assertEqual([h["avg_occupancy"] for h in r["hourly"]][12:15], [2.0, 2.0, 4.0])
+        self.assertEqual(r["queues"], 1)
 
 
 class JsonNumberTests(unittest.TestCase):

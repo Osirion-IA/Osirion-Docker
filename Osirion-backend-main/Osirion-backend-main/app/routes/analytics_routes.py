@@ -119,10 +119,27 @@ def _event_values(session: Session, event_type: str, since: datetime, *columns,
                   camera_id: Optional[int] = None, camera_ids=None):
     """Comme `_events`, mais ne rapatrie que `columns` : des tuples légers, dans
     l'ordre chronologique (à horodatage égal, l'ordre d'insertion)."""
-    # Avec une seule colonne, SQLModel renverrait des scalaires au lieu de tuples.
-    assert len(columns) >= 2, "_event_values attend au moins deux colonnes"
     stmt = _where_events(select(*columns), event_type, since, camera_id, camera_ids)
-    return session.exec(stmt.order_by(Event.timestamp, Event.id)).all()
+    # Exécution directe, sans la couche ORM : pour de simples colonnes, l'ORM
+    # ajoutait 100 à 300 ms par requête de 20 000 à 80 000 lignes, pour des
+    # lignes identiques (mesuré en production le 2026-12-24).
+    return session.connection().execute(stmt.order_by(Event.timestamp, Event.id)).all()
+
+
+def _last_event_values(session: Session, event_type: str, since: datetime, key, *columns):
+    """Le DERNIER événement de la fenêtre pour chaque valeur de `key` (le plus
+    récent ; à horodatage égal, le dernier inséré) : ses `columns`, dans l'ordre
+    chronologique. C'est la base qui trie : Python reçoit une ligne par valeur
+    de `key` au lieu de toute la fenêtre (36 000 lignes sur 7 jours pour les files)."""
+    rank = func.row_number().over(partition_by=key,
+                                  order_by=(Event.timestamp.desc(), Event.id.desc()))
+    inner = _where_events(
+        select(Event.timestamp, Event.id, *(c.label(f"c{i}") for i, c in enumerate(columns)),
+               rank.label("rang")),
+        event_type, since).subquery()
+    stmt = (select(*(inner.c[f"c{i}"] for i in range(len(columns))))
+            .where(inner.c.rang == 1).order_by(inner.c.timestamp, inner.c.id))
+    return session.connection().execute(stmt).all()
 
 
 def _event_count(session: Session, event_type: str, since: datetime, camera_ids=None) -> int:
@@ -884,35 +901,34 @@ def staffing(
 # ─────────────────────────────────────────────
 # ANALYSE DES FILES (queue zones) — affluence basée occupation + performance
 # ─────────────────────────────────────────────
-def _accumulate_occupancy(evs, since, now, PS_H, S_H, PS_WH, S_WH, PS_DH, S_DH):
+_EPOCH = datetime(1970, 1, 1)
+_MICROSECOND = timedelta(microseconds=1)
+_HOUR_US = 3_600_000_000
+
+
+def _accumulate_occupancy(evs, since, now, PS, S):
     """Intègre la fonction en escalier d'occupation d'UNE zone (transitions
-    (timestamp, count)) en person-secondes/secondes, PONDÉRÉES PAR LA DURÉE, dans
-    des seaux par heure, par (jour_semaine, heure) et par (date, heure). Chaque
-    segment est découpé aux frontières horaires → moyenne temporelle EXACTE."""
+    (timestamp, count), dans l'ordre chronologique) en personnes × durée et en
+    durée, PONDÉRÉES PAR LA DURÉE, dans un seau par heure calendaire (clé : rang
+    de l'heure depuis 1970). Chaque segment est découpé aux frontières horaires →
+    moyenne temporelle EXACTE. Les durées sont en microsecondes entières : sommes
+    exactes, et une boucle légère (≈ 85 000 transitions sur 30 jours)."""
     if not evs:
         return
-    cur_t = max(since, evs[0][0])
-    cur_c = evs[0][1]
-    segments = []
-    for t, c in evs[1:]:
-        if t <= cur_t:
-            cur_c = c
-            continue
-        segments.append((cur_t, t, cur_c))
-        cur_t, cur_c = t, c
-    segments.append((cur_t, now, cur_c))
-    for a, b, c in segments:
-        t = a
-        while t < b:
-            hour_end = t.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
-            seg_end = min(b, hour_end)
-            dur = (seg_end - t).total_seconds()
-            if dur > 0:
-                h, wd, d = t.hour, t.weekday(), t.date()
-                PS_H[h] += c * dur; S_H[h] += dur
-                PS_WH[(wd, h)] += c * dur; S_WH[(wd, h)] += dur
-                PS_DH[(d, h)] += c * dur; S_DH[(d, h)] += dur
-            t = seg_end
+    cur_t, cur_c = (max(since, evs[0][0]) - _EPOCH) // _MICROSECOND, evs[0][1]
+    points = [((t - _EPOCH) // _MICROSECOND, c) for t, c in evs[1:]]
+    points.append(((now - _EPOCH) // _MICROSECOND, None))  # clôt le dernier segment
+    for t, c in points:
+        if t > cur_t:  # segment [cur_t, t) à l'occupation cur_c
+            a = cur_t
+            while a < t:
+                k = a // _HOUR_US
+                b = min(t, (k + 1) * _HOUR_US)
+                PS[k] += cur_c * (b - a)
+                S[k] += b - a
+                a = b
+            cur_t = t
+        cur_c = c
 
 
 def _target_queue_zones(session, group_id, camera_id, zone_id):
@@ -958,19 +974,27 @@ def queue_affluence(
                 "heatmap": [], "heatmap_max": 0, "peak_hour": None, "quietest_hour": None,
                 "busiest_periods": []}
 
-    occ = _events(session, EVENT_ZONE_OCCUPANCY_CHANGED, since)
-    by_zone = defaultdict(list)
-    for e in occ:
-        zid = (e.meta or {}).get("zone_id")
+    occ = _event_values(session, EVENT_ZONE_OCCUPANCY_CHANGED, since,
+                        Event.timestamp, _meta_text("zone_id"), _meta_text("count"))
+    by_zone = defaultdict(list)  # déjà dans l'ordre chronologique (tri par la base)
+    for t, zid, count in occ:
+        zid = _json_number(zid)
         if zid in zids:
-            by_zone[zid].append((e.timestamp, (e.meta or {}).get("count", 0)))
+            by_zone[zid].append((t, _json_count(count)))
 
-    PS_H, S_H = defaultdict(float), defaultdict(float)
-    PS_WH, S_WH = defaultdict(float), defaultdict(float)
-    PS_DH, S_DH = defaultdict(float), defaultdict(float)
-    for zid, evs in by_zone.items():
-        evs.sort(key=lambda x: x[0])
-        _accumulate_occupancy(evs, since, now, PS_H, S_H, PS_WH, S_WH, PS_DH, S_DH)
+    PS, S = defaultdict(int), defaultdict(int)  # par heure calendaire
+    for evs in by_zone.values():
+        _accumulate_occupancy(evs, since, now, PS, S)
+    # Seaux par heure, par (jour de semaine, heure) et par (date, heure).
+    PS_H, S_H = defaultdict(int), defaultdict(int)
+    PS_WH, S_WH = defaultdict(int), defaultdict(int)
+    PS_DH, S_DH = defaultdict(int), defaultdict(int)
+    for k, dur in S.items():
+        start = _EPOCH + timedelta(hours=k)
+        h, wd, d, ps = start.hour, start.weekday(), start.date(), PS[k]
+        PS_H[h] += ps; S_H[h] += dur
+        PS_WH[(wd, h)] += ps; S_WH[(wd, h)] += dur
+        PS_DH[(d, h)] += ps; S_DH[(d, h)] += dur
 
     HOURS = list(range(24))
     avg_h = {h: (PS_H[h] / S_H[h] if S_H[h] else 0.0) for h in HOURS}
@@ -1017,8 +1041,9 @@ def queue_performance(
 
     dwell = _event_values(session, EVENT_ZONE_DWELL, since,
                           _meta_text("zone_id"), _meta_text("dwell_s"))
-    occ = _event_values(session, EVENT_ZONE_OCCUPANCY_CHANGED, since,
-                        _meta_text("zone_id"), _meta_text("count"))
+    # Longueur actuelle : seul le dernier comptage de chaque zone compte.
+    occ = _last_event_values(session, EVENT_ZONE_OCCUPANCY_CHANGED, since, _meta_text("zone_id"),
+                             _meta_text("zone_id"), _meta_text("count"))
     waits = defaultdict(list)
     for zid, w in dwell:
         zid, w = _json_number(zid), _json_number(w)
