@@ -114,7 +114,9 @@ services:
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-5/minute}
       RATE_LIMIT_GENERAL: ${RATE_LIMIT_GENERAL:-100/minute}
       ADMIN_EMAIL: ${AUTH_EMAIL:-admin@osirion.app}
-      ADMIN_PASSWORD: ${AUTH_PASSWORD:-adminadminadmin}
+      # Mot de passe du compte admin créé au PREMIER démarrage (base vide). Aucune
+      # valeur par défaut : elle serait publique avec le dépôt.
+      ADMIN_PASSWORD: ${AUTH_PASSWORD:-}
       CUDA_VISIBLE_DEVICES: "0"
       UVICORN_RELOAD: "true"
       # ── Qualité de l'enrôlement facial (garde-fous, tunables) ───────────────

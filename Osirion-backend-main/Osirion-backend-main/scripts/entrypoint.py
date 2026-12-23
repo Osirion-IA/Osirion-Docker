@@ -65,7 +65,11 @@ def run_migrations() -> None:
 
 def init_default_admin() -> None:
     admin_email = os.getenv("ADMIN_EMAIL", "admin@osirion.app")
-    admin_password = os.getenv("ADMIN_PASSWORD", "adminadminadmin")
+    # PAS de mot de passe par défaut : une valeur écrite dans le code est publique
+    # dès que le dépôt l'est, et elle donnait l'accès administrateur à toute
+    # installation qui ne l'avait pas changée. Sans ADMIN_PASSWORD (AUTH_PASSWORD
+    # dans .env) assez long, aucun compte n'est créé.
+    admin_password = os.getenv("ADMIN_PASSWORD", "")
 
     try:
         import psycopg2
@@ -85,7 +89,11 @@ def init_default_admin() -> None:
         cur.execute("SELECT COUNT(*) FROM \"user\" WHERE role = 'admin'")
         (count,) = cur.fetchone()
 
-        if count == 0:
+        if count == 0 and len(admin_password) < 12:
+            print("[entrypoint] WARNING: aucun admin en base et ADMIN_PASSWORD absent "
+                  "ou < 12 caractères — compte NON créé (définir AUTH_PASSWORD dans .env).",
+                  flush=True)
+        elif count == 0:
             import bcrypt
             hashed = bcrypt.hashpw(admin_password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
             cur.execute(

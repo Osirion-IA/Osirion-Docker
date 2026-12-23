@@ -72,3 +72,27 @@ audit_vacances_*/*.jpg
 .DS_Store
 Thumbs.db
 *.swp
+
+# ── Secrets et données d'exploitation : JAMAIS dans le dépôt ─────────────────
+# Variantes de .env (.env.local, .env.server, copie-de-prod.env…). Les modèles
+# sans secret restent suivis : .env.example, deploy/server.env.example.
+.env.*
+*.env
+*.env.*
+!.env.example
+!**/.env.example
+!*.env.example
+# Clés et certificats
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+# Sauvegardes de base : comptes, configuration, URL caméra chiffrées
+backups/
+*.sql
+*.dump
+# Journaux MediaMTX : les commandes de relais y figurent avec les URL RTSP
+# complètes, identifiants compris
+logs-mediamtx/
