@@ -15,6 +15,12 @@ services:
   backend:
     ports: !override
       - "127.0.0.1:8000:8000"
+    environment:
+      # Pas de rechargement à chaud en production : un rsync rechargeait le code
+      # AVANT les migrations alembic (qui ne tournent qu'au démarrage), d'où des
+      # erreurs transitoires de colonne manquante. Déploiement = rsync, puis
+      # `docker restart osirion-backend` (migrations, puis démarrage).
+      UVICORN_RELOAD: "false"
 
   # Interface et Core ne sont joints que par Caddy (https://osirion.qwipercloud.com,
   # chemins /core) : plus aucun accès direct depuis Internet.

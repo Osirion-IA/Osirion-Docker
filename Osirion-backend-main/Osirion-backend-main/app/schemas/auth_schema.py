@@ -7,26 +7,6 @@ from app.models.users import UserRole
 # SCHÉMAS D'AUTHENTIFICATION
 # ─────────────────────────────────────────────
 
-class UserRegister(BaseModel):
-    """Schéma pour l'inscription d'un nouvel utilisateur"""
-    fullName: str = Field(..., min_length=2, max_length=80)
-    email: EmailStr
-    password: str = Field(..., min_length=8, max_length=100)
-    
-    @validator('password')
-    def validate_password(cls, v):
-        """Valide la force du mot de passe"""
-        if len(v) < 8:
-            raise ValueError('Le mot de passe doit contenir au moins 8 caractères')
-        if not any(c.isupper() for c in v):
-            raise ValueError('Le mot de passe doit contenir au moins une majuscule')
-        if not any(c.islower() for c in v):
-            raise ValueError('Le mot de passe doit contenir au moins une minuscule')
-        if not any(c.isdigit() for c in v):
-            raise ValueError('Le mot de passe doit contenir au moins un chiffre')
-        return v
-
-
 class UserLogin(BaseModel):
     """Schéma pour la connexion"""
     email: EmailStr
@@ -118,7 +98,7 @@ class PasswordChange(BaseModel):
         """Valide que le nouveau mot de passe est différent"""
         if 'old_password' in values and v == values['old_password']:
             raise ValueError('Le nouveau mot de passe doit être différent de l\'ancien')
-        # Validation de la force (même logique que UserRegister)
+        # Validation de la force du mot de passe
         if not any(c.isupper() for c in v):
             raise ValueError('Le mot de passe doit contenir au moins une majuscule')
         if not any(c.islower() for c in v):

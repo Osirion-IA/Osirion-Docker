@@ -40,7 +40,6 @@ def get_ip_or_user(request: Request) -> str:
 # Configuration de rate limits spécifiques
 RATE_LIMITS = {
     "login": "5/minute",          # Limite stricte pour les tentatives de connexion
-    "register": "3/hour",         # Limite pour les inscriptions
     "password_reset": "3/hour",   # Limite pour les demandes de reset de mot de passe
     "token_refresh": "10/minute", # Limite pour le rafraîchissement de tokens
     "general_api": "100/minute",  # Limite générale pour l'API

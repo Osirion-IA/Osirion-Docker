@@ -1,7 +1,6 @@
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
 from slowapi.errors import RateLimitExceeded
 import os
 
@@ -23,13 +22,22 @@ from app.routes.hikcentral_routes import router as hikcentral_router
 from app.routes.camera_status_routes import router as camera_status_router
 from app.routes.notifications_routes import router as notifications_router
 from app.routes.work_schedules_routes import router as work_schedules_router
+from app.routes.snapshots_routes import router as snapshots_router
 from app.middleware.rate_limit import limiter
 from app.config import settings
+
+# En production, pas de documentation publiée : elle décrit chaque route et
+# chaque schéma, ce qui n'aide qu'un attaquant. Elle reste disponible en
+# développement.
+_DOCS = settings.OSIRION_ENV != "production"
 
 app = FastAPI(
     title="Osirion API",
     version="2.0.0",
     description="Backend FastAPI sécurisé pour l'IA de surveillance Osirion",
+    docs_url="/docs" if _DOCS else None,
+    redoc_url="/redoc" if _DOCS else None,
+    openapi_url="/openapi.json" if _DOCS else None,
 )
 
 # ─────────────────────────────────────────────
@@ -85,14 +93,12 @@ app.add_middleware(
 
 
 # ─────────────────────────────────────────────
-# Fichiers statiques (images uploadées)
+# Captures d'événements
 # ─────────────────────────────────────────────
-for _dir in ("uploads", "cropped", "snapshots"):
-    os.makedirs(_dir, exist_ok=True)
-
-app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
-app.mount("/cropped", StaticFiles(directory="cropped"), name="cropped")
-app.mount("/snapshots", StaticFiles(directory="snapshots"), name="snapshots")
+# Servies par une route authentifiée (app/routes/snapshots_routes.py), plus en
+# fichiers statiques. Les anciens montages /uploads et /cropped (module facial
+# retiré) ont disparu : plus rien n'y écrivait.
+os.makedirs("snapshots", exist_ok=True)
 
 # ─────────────────────────────────────────────
 # Enregistrement des routes
@@ -114,6 +120,7 @@ app.include_router(camera_status_router, prefix="/camera-status", tags=["📡 Ca
 app.include_router(notifications_router, prefix="/notifications", tags=["✉️ Notifications"])
 app.include_router(work_schedules_router, prefix="/work-schedules", tags=["🕗 Régimes horaires"])
 app.include_router(monitoring_router,prefix="/sysInfo", tags=["Syetem Informations"])
+app.include_router(snapshots_router, prefix="/snapshots", tags=["🖼️ Captures"])
 
 # ─────────────────────────────────────────────
 # Route de test (Non protégée)

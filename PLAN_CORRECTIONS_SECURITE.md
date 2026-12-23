@@ -178,10 +178,10 @@ parcours normal ne demande donc aucun changement dans le front.
   - transmettre `Authorization: Bearer` ;
   - passer en `Cache-Control: private, max-age=86400`.
 - **2.3 Backend en production.** Désactiver `/docs` et `/openapi.json`.
-- **2.4 Données héritées.**
-  - Inventorier le contenu des volumes `uploads_data` et `cropped_data` sur le serveur.
-  - Les purger puis retirer ces volumes du compose : d'éventuels recadrages de visages n'ont plus
-    aucune raison d'être conservés.
+- **2.4 Données héritées.** Inventaire du 23 décembre : `uploads_data` et `cropped_data` sont
+  **vides**. Il suffit de les retirer du compose et de supprimer les deux volumes vides.
+- **2.3 bis.** La documentation masquée suppose que le backend reçoive `OSIRION_ENV` : variable
+  ajoutée au compose, effective à la recréation du conteneur backend (`$C up -d backend`).
 
 **Porte de vérification**
 
@@ -371,9 +371,9 @@ logique dans deux services de plus.
 
 | Lot | État | Date | Note |
 |---|---|---|---|
-| 1 | prêt, testé en local, **non déployé** | 2026-12-23 | backend 53/53, Core 47/47 ; banc local (Caddy 2.11.9, MediaMTX 1.19.2, backend réel, Core simulé) : `verif_acces.sh` conforme. Faille WHIP de la config actuelle reproduite. Piège trouvé : `forward_auth` cassait le WebSocket → `header_up -Connection/-Upgrade`. Front : aucun changement (reconnexion Socket.IO et reprise WHEP déjà automatiques) |
-| 2 | à faire | | |
-| 3 | à faire | | |
+| 1 | **déployé** (412d957) ; Core non redémarré, `web_streaming.py` chargé au prochain redémarrage | 2026-12-23 | En production : `verif_acces.sh` conforme sans session, en viewer et en alerts ; lecture WHEP réelle acceptée ; les 11 chemins MediaMTX recréés en 40 s. Sauvegardes : `/opt/osirion/backups/*.avant-lot1`. Reste : vérifier la page Live dans un vrai navigateur. Banc local : backend 53/53, Core 47/47 ; banc local (Caddy 2.11.9, MediaMTX 1.19.2, backend réel, Core simulé) : `verif_acces.sh` conforme. Faille WHIP de la config actuelle reproduite. Piège trouvé : `forward_auth` cassait le WebSocket → `header_up -Connection/-Upgrade`. Front : aucun changement (reconnexion Socket.IO et reprise WHEP déjà automatiques) |
+| 2 | prêt, testé en local, **non déployé** | 2026-12-23 | Inventaire serveur : 6 087 captures, toutes `snapshots/<32 hex>.jpg` (874 alertes, tous les événements) ; `uploads` et `cropped` **vides**. Backend 57/57 ; banc (vraie base migrée, backend en production) : route `/api/images` réelle exécutée sous Node, conforme. Build local du front impossible (npm interrompu par le réseau local) : la compilation se fera sur le serveur |
+| 3 | code prêt, testé en local, **non déployé** | 2026-12-23 | `/auth/register` supprimée (404 sur banc), CORS sans repli, `UVICORN_RELOAD=false`. Comptes en base : 1 compte `alerts` actif non vérifié → confirmé : ne PAS imposer `is_verified`. Restent 3.4 (mot de passe admin, SSH) |
 | 4 | à faire | | |
 | 5 | à faire | | |
 | 6 | à faire | | |

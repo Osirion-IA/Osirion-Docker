@@ -39,9 +39,9 @@ sortant               : backend / core → passerelle HikCentral ; backend → S
 
 | Fichier | Rôle |
 |---|---|
-| `docker-compose.server.yml` | Surcharge serveur : frontend, core et backend publiés sur `127.0.0.1` seulement ; MediaMTX épinglé (1.19.2) et configuré par `mediamtx.server.yml` ; service `caddy`. |
-| `mediamtx.server.yml` | MediaMTX durci : API limitée à la boucle locale et aux réseaux Docker, publication réservée aux relais locaux, RTSP en TCP seul, WHEP sur `127.0.0.1:8889`, MoQ coupé, journal sur stdout. |
-| `Caddyfile.server` | Entrée HTTPS, routes `/core` et `/webrtc`, proxys de confiance = plages Cloudflare. |
+| `docker-compose.server.yml` | Surcharge serveur : frontend, core et backend publiés sur `127.0.0.1` seulement ; backend sans rechargement à chaud ; MediaMTX épinglé (1.19.2) et configuré par `mediamtx.server.yml` ; service `caddy`. |
+| `mediamtx.server.yml` | MediaMTX durci : API limitée à la boucle locale et aux réseaux Docker, publication réservée aux relais locaux, lecture réservée à Caddy et au Core, aucun chemin hors de ceux créés par le Core (pas de `all_others`), RTSP en TCP seul, WHEP sur `127.0.0.1:8889`, MoQ coupé, journal sur stdout. |
+| `Caddyfile.server` | Entrée HTTPS, routes `/core` et `/webrtc` derrière un contrôle d'accès (`forward_auth` → backend `/auth/gateway`, liste blanche par rôle dans `app/services/gateway_policy.py`), proxys de confiance = plages Cloudflare. |
 | `deploy/server.env.example` | Modèle du `.env` serveur, sans aucun secret. |
 | `deploy/backup-db.sh` | Sauvegarde quotidienne de la base (cron). |
 
@@ -189,7 +189,7 @@ Toujours partir d'un commit propre, puis mettre à jour `DEPLOYED_VERSION`.
 
 | Ce qui change | Comment le déployer |
 |---|---|
-| **Backend** (Python) | `rsync -a --delete --exclude __pycache__` de `app/`, `scripts/`, `alembic/` vers les mêmes chemins sous `/opt/osirion/Osirion-backend-main/Osirion-backend-main/`. Code monté en volume, uvicorn recharge seul. **S'il y a une migration** : enchaîner `docker restart osirion-backend` (alembic ne tourne qu'au démarrage), puis vérifier `alembic current`. |
+| **Backend** (Python) | `rsync -rc --delete --exclude __pycache__` de `app/`, `scripts/`, `alembic/` vers les mêmes chemins sous `/opt/osirion/Osirion-backend-main/Osirion-backend-main/` (`-c` : seuls les fichiers dont le contenu change sont touchés), **puis toujours** `docker restart osirion-backend`. Pas de rechargement à chaud en production (`UVICORN_RELOAD=false`, `docker-compose.server.yml`) : le redémarrage applique les migrations alembic PUIS démarre uvicorn. Vérifier ensuite `alembic current` s'il y avait une migration. |
 | **Core** (Python) | Même principe pour `config/ core/ services/ utils/ person_detection.py main_refactored.py`, puis `docker restart osirion-core` (pas de rechargement automatique, volontairement). |
 | **Frontend** | `rsync -a --delete` de `app/` et `public/` (+ fichiers de config modifiés), puis `$C build frontend && $C up -d --no-deps --force-recreate frontend`. Le frontend n'est PAS monté en volume : sans rebuild, rien ne change. `--no-deps` évite de reconstruire le backend. |
 | **Dépendances** (`requirements*.txt`, `package*.json`) | Rebuild de l'image concernée : `$C build <service> && $C up -d <service>`. |

@@ -51,6 +51,7 @@ appel 401 "Socket.IO (WebSocket)"          GET    "/core/socket.io/?EIO=4&transp
 appel 401 "création d'une prévisualisation" POST  /core/api/cameras/1/preview ""
 appel 401 "lecture vidéo WHEP"             POST   /webrtc/cam1/whep "" "${SDP[@]}"
 appel 401 "publication vidéo WHIP"         POST   /webrtc/cam1/whip "" "${SDP[@]}"
+appel 401 "capture d'événement"            GET    "/api/images?path=snapshots%2F0123456789abcdef0123456789abcdef.jpg" ""
 
 if [ -n "${OSIRION_JETON_VIEWER:-}" ]; then
   J="$OSIRION_JETON_VIEWER"
@@ -63,6 +64,8 @@ if [ -n "${OSIRION_JETON_VIEWER:-}" ]; then
   appel 403 "publication vidéo WHIP"         POST /webrtc/cam1/whip "$J" "${SDP[@]}"
   appel 403 "page HTML de MediaMTX"          GET  /webrtc/cam1/ "$J"
   appel 403 "chemin encodé vers la prévisualisation" POST /core/api/cameras/1/%70review "$J"
+  appel 400 "proxy d'images hors captures (openapi.json)" GET "/api/images?path=openapi.json" "$J"
+  appel 400 "proxy d'images, traversée" GET "/api/images?path=snapshots%2F..%2Fapp%2Fmain.py" "$J"
 fi
 
 if [ -n "${OSIRION_JETON_ALERTS:-}" ]; then

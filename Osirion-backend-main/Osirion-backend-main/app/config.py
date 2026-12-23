@@ -26,9 +26,15 @@ class Settings(BaseSettings):
     
     # SECURITY
     BCRYPT_ROUNDS: int = 12
+    # Mode de déploiement, partagé avec le Core et le frontend (.env) :
+    # « production » masque la documentation de l'API (/docs, /redoc, /openapi.json).
+    OSIRION_ENV: str = "development"
     
     # CORS
-    BACKEND_CORS_ORIGINS: list[str] = ["*"]  # à changer en prod pour ton frontend
+    # Aucune origine par défaut : avec allow_credentials, « * » revient à
+    # accepter n'importe quel site. Le navigateur ne joint de toute façon jamais
+    # le backend directement (il passe par les routes /api du frontend).
+    BACKEND_CORS_ORIGINS: list[str] = []
 
     # DECISION ENGINE — décalage horaire (heures) appliqué à l'évaluation des
     # plages horaires des règles (les timestamps sont en UTC). Ex. +1 pour l'heure

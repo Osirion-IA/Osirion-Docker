@@ -8,7 +8,7 @@ import secrets
 from app.database import engine
 from app.models.users import User, UserRole, RefreshToken
 from app.schemas.auth_schema import (
-    UserRegister, UserLogin, TokenResponse, TokenRefresh,
+    UserLogin, TokenResponse, TokenRefresh,
     UserProfile, PasswordChange, PasswordResetRequest, PasswordReset
 )
 from app.utils.auth_utils import (
@@ -34,49 +34,12 @@ def get_session():
 
 
 # ─────────────────────────────────────────────
-# INSCRIPTION
+# INSCRIPTION : volontairement absente
 # ─────────────────────────────────────────────
-
-@router.post("/register", response_model=UserProfile, status_code=status.HTTP_201_CREATED)
-@limiter.limit(RATE_LIMITS["register"])
-async def register(
-    request: Request,
-    user_data: UserRegister,
-    session: Session = Depends(get_session)
-):
-    """
-    Inscription d'un nouvel utilisateur.
-    
-    - Par défaut, le rôle est 'viewer'
-    - Le mot de passe est hashé avant stockage
-    - Vérifie que l'email n'existe pas déjà
-    """
-    # Vérifier si l'email existe déjà
-    existing_user = session.exec(
-        select(User).where(User.email == user_data.email)
-    ).first()
-    
-    if existing_user:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Un utilisateur avec cet email existe déjà"
-        )
-    
-    # Créer le nouvel utilisateur
-    new_user = User(
-        fullName=user_data.fullName,
-        email=user_data.email,
-        usr_password=hash_password(user_data.password),
-        role=UserRole.VIEWER.value,  # Rôle par défaut
-        is_active=True,
-        is_verified=False  # Nécessite une vérification email (à implémenter)
-    )
-    
-    session.add(new_user)
-    session.commit()
-    session.refresh(new_user)
-    
-    return new_user
+# Les comptes sont créés par un administrateur (POST /users, comptes
+# pré-vérifiés) ; le premier administrateur l'est au démarrage (entrypoint,
+# AUTH_PASSWORD). L'ancienne route publique /auth/register créait un compte
+# actif pour quiconque joignait le backend.
 
 
 # ─────────────────────────────────────────────
