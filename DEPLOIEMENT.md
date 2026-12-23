@@ -309,8 +309,9 @@ pour voir les flux prêts.
 ## 9. Points ouverts
 
 - Désactiver l'authentification SSH par mot de passe (la clé fonctionne).
-- Changer le mot de passe du compte `admin@osirion.app` : il valait l'ancienne
-  valeur par défaut du code, publique avec le dépôt.
+- Changer le mot de passe du compte `admin@osirion.app` : c'est l'ancienne valeur
+  par défaut du code (dépôt privé, mais lisible par tous ceux qui y ont accès et
+  facile à deviner), alors que le site est ouvert sur Internet.
 - Rapatrier régulièrement les sauvegardes hors du serveur.
 - Capacité CPU pour 15 caméras : piste = faire lire au Core le flux HEVC
   d'origine et ne transcoder que pour le navigateur, à la demande.
