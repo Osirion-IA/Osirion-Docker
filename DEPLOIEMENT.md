@@ -330,7 +330,9 @@ pour voir les flux prêts.
   en Python pour n'en lire que deux champs. Lire seulement les colonnes utiles
   et extraire les champs de `meta` en base (`_event_values`, `_meta_text` dans
   `analytics_routes.py`) : le Cockpit est passé de 1,5 s à 0,6 s hors cache le
-  2026-12-23.
+  2026-12-23. Même remède le 2026-12-24 pour les files d'attente (la base
+  renvoie en plus le dernier comptage de chaque file, `_last_event_values`) :
+  affluence sur 30 jours 6,4 s → 1,8 s, performance sur 30 jours 2,4 s → 1,1 s.
 
 ---
 
@@ -363,9 +365,10 @@ pour voir les flux prêts.
   `requests` 2.31, `python-dotenv` 1.2.1 (montée = reconstruction de l'image du
   Core).
 - Rapatrier régulièrement les sauvegardes hors du serveur.
-- Statistiques hors Cockpit encore lentes (2026-12-23) : `queue-performance?days=7`
-  ≈ 1,3 s, `camera-status/stats?days=30` ≈ 0,9 s ; même remède que le Cockpit si
-  les pages qui les appellent deviennent gênantes.
+- Statistiques encore lentes : `camera-status/stats?days=30` ≈ 0,9 s (mesuré le
+  2026-12-23). `footfall`, `insights`, `by-camera`, `incidents`, `post-absence` et
+  `staffing` chargent encore des objets `Event` complets (non mesurés) ; même
+  remède que les files si les pages Analytique et Rapports restent lentes.
 - Capacité CPU pour 15 caméras : piste = faire lire au Core le flux HEVC
   d'origine et ne transcoder que pour le navigateur, à la demande.
 - L'objet de l'e-mail de test des notifications mentionne encore « Qwiper
